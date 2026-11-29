@@ -32,13 +32,12 @@ void DropTuner::reset()
     analysisFilled_ = 0;
     samplesSinceDetection_ = 0;
 
-    detectedPeriodSamples_ = 0.0;
-    detectedFreqHz_ = 0.0f;
-    targetFreqHz_ = 0.0f;
-    centsDeviation_ = 0.0f;
-    detectedMidiNote_ = -1;
-    detectedNoteName_ = "---";
-    confidence_ = 0.0f;
+    detectedPeriodSamples_.store (0.0, std::memory_order_relaxed);
+    detectedFreqHz_.store (0.0f, std::memory_order_relaxed);
+    targetFreqHz_.store (0.0f, std::memory_order_relaxed);
+    centsDeviation_.store (0.0f, std::memory_order_relaxed);
+    detectedMidiNote_.store (-1, std::memory_order_relaxed);
+    confidence_.store (0.0f, std::memory_order_relaxed);
 
     periodHistoryCount_ = 0;
     periodHistoryIndex_ = 0;
@@ -123,13 +122,11 @@ void DropTuner::runDetection()
 
     const int srDec = juce::jmax (1, (int) (sampleRate_ / dec));
     const int minLag = juce::jmax (2, (int) (srDec / 1200.0));
-    const int maxLag = juce::jmin (m / 2, (int) (srDec / 40.0));
+    const int maxLag = juce::jmin (juce::jmin (m / 2, (int) (srDec / 40.0)),
+                                   (int) correlation_.size() - 2);
 
     if (maxLag <= minLag + 2)
         return;
-
-    if ((int) correlation_.size() < maxLag + 2)
-        correlation_.resize ((size_t) maxLag + 2, 0.0f);
 
     std::fill (correlation_.begin(), correlation_.end(), 0.0f);
 
@@ -228,37 +225,42 @@ void DropTuner::runDetection()
     std::sort (sorted, sorted + periodHistoryCount_);
     const float median = sorted[periodHistoryCount_ / 2];
 
-    detectedPeriodSamples_ = median;
-    confidence_ = bestValue;
+    detectedPeriodSamples_.store (median, std::memory_order_relaxed);
+    confidence_.store (bestValue, std::memory_order_relaxed);
 
-    detectedFreqHz_ = (float) (sampleRate_ / detectedPeriodSamples_);
-    detectedMidiNote_ = frequencyToMidi (detectedFreqHz_);
-    detectedNoteName_ = midiToName (detectedMidiNote_);
+    const float frequency = (float) (sampleRate_ / median);
+    const int midiNote = frequencyToMidi (frequency);
 
-    if (detectedMidiNote_ >= 0)
+    detectedFreqHz_.store (frequency, std::memory_order_relaxed);
+    detectedMidiNote_.store (midiNote, std::memory_order_relaxed);
+
+    if (midiNote >= 0)
     {
-        targetFreqHz_ = referenceHz_ * std::pow (
-            2.0f, (float) (detectedMidiNote_ - 69) / 12.0f);
-        centsDeviation_ = 1200.0f * std::log2 (
-            juce::jmax (1.0e-6f, detectedFreqHz_) / targetFreqHz_);
+        const float target = getReferenceFrequency() * std::pow (
+            2.0f, (float) (midiNote - 69) / 12.0f);
+
+        targetFreqHz_.store (target, std::memory_order_relaxed);
+        centsDeviation_.store (1200.0f * std::log2 (
+            juce::jmax (1.0e-6f, frequency) / target),
+            std::memory_order_relaxed);
     }
     else
     {
-        targetFreqHz_ = 0.0f;
-        centsDeviation_ = 0.0f;
+        targetFreqHz_.store (0.0f, std::memory_order_relaxed);
+        centsDeviation_.store (0.0f, std::memory_order_relaxed);
     }
 }
 
 void DropTuner::setReferenceFrequency (float hz)
 {
-    referenceHz_ = juce::jlimit (400.0f, 480.0f, hz);
+    referenceHz_.store (juce::jlimit (400.0f, 480.0f, hz), std::memory_order_relaxed);
 }
 
 //==============================================================================
 int DropTuner::frequencyToMidi (float hz) const
 {
     if (hz <= 0.0f) return -1;
-    return (int) std::lround (69.0 + 12.0 * std::log2 (hz / referenceHz_));
+    return (int) std::lround (69.0 + 12.0 * std::log2 (hz / getReferenceFrequency()));
 }
 
 juce::String DropTuner::midiToName (int midiNote)
