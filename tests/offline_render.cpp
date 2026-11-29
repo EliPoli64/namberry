@@ -218,7 +218,7 @@ int runPitchTest()
                                 && activeReportsLatency && inactiveAgain;
         allPassed = allPassed && latencyPassed;
 
-        std::cout << "Stretch latency switching: inactive=" << startsInactive
+        std::cout << "Pitch latency switching: inactive=" << startsInactive
                   << " immediate-dry=" << immediateDry
                   << " active=" << activeReportsLatency
                   << " inactive-again=" << inactiveAgain
@@ -238,7 +238,8 @@ int runPitchTest()
         capo.setBypass (testCase.bypass);
 
         if (&testCase == &cases[0])
-            std::cout << "Stretch latency=" << capo.getLatencySamples()
+            std::cout << "Pitch engine=" << capo.getEngineName()
+                      << " latency=" << capo.getLatencySamples()
                       << " samples ("
                       << 1000.0 * capo.getLatencySamples() / sampleRate
                       << " ms)\n";
@@ -429,7 +430,8 @@ int runPitchLowNoteTest()
 
         allPassed = allPassed && passed;
         std::cout << "low pitch " << testCase.frequency << " Hz "
-                  << testCase.semitones << " st: expected " << expected
+                  << testCase.semitones << " st: engine=" << capo.getEngineName()
+                  << " expected " << expected
                   << " Hz, zero-cross " << zeroCrossing
                   << " Hz, autocorr " << measured
                   << " Hz, FFT " << fftFrequency
@@ -595,6 +597,7 @@ int runPitchRobustnessTest()
 
             std::cout << "pitch robust sr=" << sampleRate
                       << " quality=" << (quality == namberry::PitchShifter::QualityMode::quality ? "HQ" : "fast")
+                      << " engine=" << capo.getEngineName()
                       << " latency=" << capo.getLatencySamples()
                       << " freq=" << measured
                       << " cents=" << cents
@@ -728,9 +731,10 @@ int runDetectedStageTest()
                              && magExpected > magInput;
             allPassed = allPassed && passed;
 
-            std::cout << "Stretch " << semis << " st @ "
+            std::cout << "Pitch " << semis << " st @ "
                       << inputFrequency << " Hz -> " << measured
-                      << " Hz (" << cents << " cents), magExp=" << magExpected
+                      << " Hz (" << cents << " cents), engine=" << capo.getEngineName()
+                      << ", magExp=" << magExpected
                       << " magIn=" << magInput << " "
                       << (passed ? "PASS" : "FAIL") << "\n";
         }

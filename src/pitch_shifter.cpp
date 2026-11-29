@@ -116,6 +116,38 @@ RubberBandApi& rubberBandApi()
     return api;
 }
 
+enum class EnginePreference
+{
+    automatic,
+    stretch,
+    rubberBand
+};
+
+// Test and diagnostic hook. NAMBERRY_PITCH_ENGINE=stretch forces the
+// self-contained fallback and NAMBERRY_PITCH_ENGINE=rubberband forces the
+// optional runtime library, so the offline tests exercise the same engine no
+// matter which libraries happen to be installed on the host. Unset keeps the
+// automatic choice (Rubber Band when available, Stretch otherwise).
+EnginePreference readEnginePreference()
+{
+    static const EnginePreference preference = []
+    {
+        const auto value = juce::SystemStats::getEnvironmentVariable (
+                               juce::String ("NAMBERRY_PITCH_ENGINE"), juce::String())
+                               .trim().toLowerCase();
+
+        if (value == "stretch" || value == "signalsmith")
+            return EnginePreference::stretch;
+
+        if (value == "rubberband" || value == "rubber-band" || value == "rubber_band")
+            return EnginePreference::rubberBand;
+
+        return EnginePreference::automatic;
+    }();
+
+    return preference;
+}
+
 class AudioRing
 {
 public:
@@ -243,12 +275,21 @@ public:
         sampleRate_ = spec.sampleRate;
 
         const auto sr = static_cast<float> (sampleRate_);
+
+        // The analysis block sets the reported latency (the engine's latency
+        // equals the block size), so it stays as configured. The hop is the
+        // frame advance of the phase vocoder: it decides how far the phase of
+        // a partial advances per frame. A long hop makes the measured advance
+        // coarse and the transposed partial lands sharp - up to ~20-40 cents
+        // at guitar low E with a 5 ms hop. Shortening the hop keeps the
+        // transposition accurate for a modest CPU cost; the latency is
+        // unaffected because the block size does not change.
         const float blockSeconds = quality == PitchShifter::QualityMode::quality
             ? 0.100f
             : 0.050f;
         const float hopSeconds = quality == PitchShifter::QualityMode::quality
-            ? 0.010f
-            : 0.005f;
+            ? 0.005f
+            : 0.003f;
 
         const int blockSamples = std::max (256, static_cast<int> (sr * blockSeconds));
         const int intervalSamples = std::max (64, static_cast<int> (sr * hopSeconds));
@@ -544,7 +585,10 @@ void PitchShifter::prepare (const juce::dsp::ProcessSpec& spec, QualityMode qual
     maxBlockSize_ = std::max (1, static_cast<int> (spec.maximumBlockSize));
     quality_ = quality;
 
-    const bool preferRubberBand = rubberBandApi().isAvailable();
+    const auto preference = readEnginePreference();
+    const bool preferRubberBand = preference == EnginePreference::rubberBand
+                                || (preference == EnginePreference::automatic
+                                    && rubberBandApi().isAvailable());
 
     for (int i = 0; i < 2; ++i)
     {

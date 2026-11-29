@@ -920,9 +920,18 @@ public:
         label_.setBounds (r.removeFromTop (18));
 
         if (sliderAttachment_ != nullptr)
-            slider_.setBounds (r.reduced (1));
+        {
+            // Keep the label glued to its knob. A rotary needs a square for
+            // the dial plus the value text box underneath, so a taller cell
+            // leaves the slack below the control instead of stretching the
+            // slider and pushing the dial away from the label.
+            const int controlHeight = juce::jmin (r.getHeight(), getWidth() + 18);
+            slider_.setBounds (r.removeFromTop (controlHeight).reduced (1));
+        }
         else
+        {
             toggle_.setBounds (r.withSizeKeepingCentre (48, 48));
+        }
     }
 
     static constexpr int cellWidth  = 74;
@@ -1007,6 +1016,8 @@ public:
 
     void resized() override { toggle_.setBounds (getLocalBounds()); }
 
+    void setLabelFontSize (float size) { labelFontSize_ = size; }
+
     void paint (juce::Graphics& g) override
     {
         // One light plate over the whole switch so the caption stays legible
@@ -1021,12 +1032,12 @@ public:
         auto title = r.removeFromTop (18);
 
         g.setColour (juce::Colour (kTextDim));
-        g.setFont (baumansFont (13.0f));
+        g.setFont (baumansFont (labelFontSize_));
         g.drawText ("MODE", title, juce::Justification::centred);
 
         auto body = r.reduced (1);
 
-        auto drawOption = [&g] (juce::Rectangle<int> area, const juce::String& text, bool active)
+        auto drawOption = [&g, this] (juce::Rectangle<int> area, const juce::String& text, bool active)
         {
             if (active)
             {
@@ -1035,7 +1046,7 @@ public:
             }
 
             g.setColour (active ? juce::Colour (kAccent) : juce::Colour (kTextDim));
-            g.setFont (baumansFont (13.0f));
+            g.setFont (baumansFont (labelFontSize_));
             g.drawText (text, area, juce::Justification::centred);
         };
 
@@ -1047,6 +1058,7 @@ public:
 private:
     InvisibleToggle toggle_;
     std::unique_ptr<APVTS::ButtonAttachment> attachment_;
+    float labelFontSize_ = 13.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ModeSwitch)
 };
@@ -3933,7 +3945,7 @@ public:
 
         addAndMakeVisible (list_);
         list_.setModel (this);
-        list_.setRowHeight (30);
+        list_.setRowHeight (42);
         list_.setMultipleSelectionEnabled (false);
         list_.setColour (juce::ListBox::backgroundColourId,
                          juce::Colours::transparentBlack);
@@ -3997,26 +4009,25 @@ public:
         g.setColour (juce::Colour (kPanelLineStrong));
         g.drawRoundedRectangle (panel, 10.0f, 1.0f);
 
-        auto header = panelBounds_.reduced (14, 10);
-        header.removeFromBottom (8);
+        auto header = panelBounds_.reduced (kPaddingX, kPaddingY);
 
         g.setColour (juce::Colour (kText));
-        g.setFont (baumansFont (15.0f));
+        g.setFont (baumansFont (19.0f));
         g.drawFittedText (current_.getFileName().isNotEmpty()
                               ? current_.getFileName()
                               : current_.getFullPathName(),
-                          header.removeFromTop (20),
+                          header.removeFromTop (26),
                           juce::Justification::centredLeft, 1);
 
         g.setColour (juce::Colour (kTextDim));
-        g.setFont (baumansFont (9.5f));
-        g.drawFittedText (current_.getFullPathName(), header.removeFromTop (14),
+        g.setFont (baumansFont (12.5f));
+        g.drawFittedText (current_.getFullPathName(), header.removeFromTop (17),
                           juce::Justification::centredLeft, 1);
 
         if (entries_.empty())
         {
             g.setColour (juce::Colour (kTextDim));
-            g.setFont (baumansFont (12.0f));
+            g.setFont (baumansFont (16.0f));
             g.drawFittedText ("No matching files in this folder",
                               list_.getBounds(), juce::Justification::centred, 2);
         }
@@ -4024,10 +4035,10 @@ public:
 
     void resized() override
     {
-        const int panelW = juce::jlimit (220, 380,
-                                         juce::jmax (220, getWidth() - 32));
-        const int panelH = juce::jlimit (170, 420,
-                                         juce::jmax (170, getHeight() - 32));
+        const int panelW = juce::jlimit (340, 620,
+                                         juce::jmax (340, getWidth() - 48));
+        const int panelH = juce::jlimit (260, 560,
+                                         juce::jmax (260, getHeight() - 48));
 
         int x = juce::jlimit (8, juce::jmax (8, getWidth() - panelW - 8),
                               anchor_.getX());
@@ -4040,8 +4051,8 @@ public:
 
         panelBounds_ = juce::Rectangle<int> (x, y, panelW, panelH);
 
-        auto r = panelBounds_.reduced (14, 10);
-        r.removeFromTop (34);
+        auto r = panelBounds_.reduced (kPaddingX, kPaddingY);
+        r.removeFromTop (kHeaderHeight);
         list_.setBounds (r.withTrimmedBottom (8));
     }
 
@@ -4064,6 +4075,10 @@ public:
     }
 
 private:
+    static constexpr int kPaddingX = 18;
+    static constexpr int kPaddingY = 14;
+    static constexpr int kHeaderHeight = 44;
+
     struct Entry
     {
         juce::File file;
@@ -4087,7 +4102,7 @@ private:
         else if (row % 2 == 1)
             g.fillAll (juce::Colour (0x0a000030));
 
-        auto iconArea = bounds.removeFromLeft (30).reduced (7, 6);
+        auto iconArea = bounds.removeFromLeft (38).reduced (9, 9);
 
         if (entry.isDirectory)
         {
@@ -4109,8 +4124,8 @@ private:
 
         g.setColour (entry.isDirectory ? juce::Colour (kText)
                                        : juce::Colour (kTextDim));
-        g.setFont (baumansFont (13.0f));
-        g.drawFittedText (entry.name, bounds.reduced (6, 0),
+        g.setFont (baumansFont (16.0f));
+        g.drawFittedText (entry.name, bounds.reduced (8, 0),
                           juce::Justification::centredLeft, 1);
     }
 
@@ -4520,10 +4535,14 @@ void NAMBerryEditor::buildUi()
     {
         auto mode = std::make_unique<ModeSwitch> (state, "impersonatorToNeck");
         auto* rawMode = mode.get();
+        rawMode->setLabelFontSize (16.0f);
         ownedControls_.push_back (std::move (mode));
         impersonatorPanel->setItemCellHeight (148);
         impersonatorPanel->addItem (rawMode);
-        impersonatorPanel->addItem (makeControl ("impersonatorLevel", "Level"));
+
+        auto* level = makeControl ("impersonatorLevel", "Level");
+        level->setLabelFontSize (16.5f);
+        impersonatorPanel->addItem (level);
         impersonatorPanel->setFooter (
             makeFootswitch ("impersonatorBypass", impersonatorAccent, impersonatorBody), 92);
     }

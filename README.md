@@ -284,7 +284,9 @@ The capo and drop tune share one pitch stage:
 - **Selectable pitch engine quality**: `Low Latency` keeps the response tight; `Quality` uses a longer analysis window for more stable low notes and chords.
 - **Measured active latency**, reported to the host; zero latency when bypassed or at 0 semitones.
 
-The pitch stage uses a real-time Rubber Band engine when its runtime library is available, with a self-contained Signalsmith Stretch fallback. Both engines use fixed-size FIFOs and process fixed internal chunks, so host sample-rate and block-size changes cannot reallocate or corrupt the shifter state. The fallback Stretch engine uses a 50 ms STFT block with a 5 ms hop in Low Latency mode and a 100 ms block with a 10 ms hop in Quality mode.
+The pitch stage uses a real-time Rubber Band engine when its runtime library is available, with a self-contained Signalsmith Stretch fallback. Both engines use fixed-size FIFOs and process fixed internal chunks, so host sample-rate and block-size changes cannot reallocate or corrupt the shifter state. The fallback Stretch engine uses a 50 ms STFT block with a 3 ms hop in Low Latency mode and a 100 ms block with a 5 ms hop in Quality mode. The block size sets the reported latency (50 ms and 100 ms); the hop is the frame advance of the phase vocoder and was shortened because a long hop makes the transposed partial land sharp by up to ~20–40 cents at guitar low E.
+
+Measured transposition error of the Stretch fallback on a sine, worst case over the guitar range (82–440 Hz): roughly ±13 cents in Low Latency mode at 44.1 and 48 kHz (±23 cents at 96 kHz) and roughly ±13 cents in Quality mode at every rate, against well under 1 cent for Rubber Band. The fallback's frequency resolution is set by its analysis window, so very low output notes drift more: dropping guitar low E by 12 semitones lands near 41 Hz, where a 50 ms window only resolves ~19 Hz, and the result can drift by up to ~±30 cents.
 
 The pitch detector still runs an 80 ms analysis window with decimated autocorrelation, first-peak selection, parabolic interpolation, confidence and median smoothing, but it is now only used for the tuner display; the pitch engine does not need the detected period.
 
@@ -721,6 +723,24 @@ Run the full chain with a model:
 ./build/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTest /path/to/model.nam
 ```
 
+Choosing the pitch engine:
+
+The pitch stage picks Rubber Band when its runtime library is installed and the
+Signalsmith Stretch fallback otherwise, so the numbers a test reports depend on
+the machine it runs on. Set `NAMBERRY_PITCH_ENGINE` to force one engine:
+
+```bash
+# Always exercise the fallback that ships without Rubber Band
+NAMBERRY_PITCH_ENGINE=stretch ./build/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTest --pitch-robust
+
+# Force the optional runtime engine (falls back to Stretch when it is missing)
+NAMBERRY_PITCH_ENGINE=rubberband ./build/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTest --pitch-robust
+```
+
+The pitch modes print the engine they used (`engine=RubberBand` or
+`engine=Stretch`), and the CI workflow runs them a second time with the
+fallback forced.
+
 What they cover:
 
 - `--detector`: pitch detection across 82.41–440 Hz.
@@ -788,6 +808,7 @@ The snapshot tool is headless and does not need a DAW.
 - **50 ms pitch latency is reported only while pitch shifting is active** in Low Latency mode. Bypassed, 0-semitone or 0 % mix states report 0 ms and pass the dry signal immediately; the host latency changes when the pitch stage is toggled. Quality mode reports a longer measured latency.
 - The **Standalone app** does not apply host-style plugin delay compensation; the active pitch latency is audible there. DAWs compensate it.
 - The pitch stage uses an optional runtime Rubber Band engine and a self-contained Stretch fallback. Missing Rubber Band affects quality, not correctness.
+- The **Stretch fallback is less accurate than Rubber Band**. Across the guitar range its transposition error is roughly ±13 cents (up to ±23 cents at 96 kHz in Low Latency mode), and its analysis window cannot resolve very low output notes: dropping guitar low E by 12 semitones lands near 41 Hz and can drift by up to ~±30 cents. Install `librubberband` for studio-grade accuracy.
 - The **Impersonator** is an EQ approximation. It cannot reproduce the physical pick-attack geometry or the full phase relationship between pickup positions.
 - The **Acoustic Sim** is a filter-bank plus envelope approximation. It gives low strings body support and a plucked attack, but it cannot add true body radiance or the room projection of a real acoustic guitar.
 - NAM model latency is not separately reported by the plugin; only the pitch-stage latency is reported.

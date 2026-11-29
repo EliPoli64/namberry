@@ -88,6 +88,22 @@ jobs:
             "$TEST" "--$mode"
           done
 
+      - name: Run pitch tests with the Stretch fallback engine
+        run: |
+          set -euo pipefail
+          TEST=build/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTest
+          [ -x "$TEST" ] || TEST="$TEST.exe"
+
+          # The Stretch fallback is the engine that ships without the optional
+          # Rubber Band runtime library, so the pitch modes are verified with
+          # it no matter which libraries the runner happens to have.
+          export NAMBERRY_PITCH_ENGINE=stretch
+
+          for mode in detected-stage pitch pitch-low pitch-robust pitch-blocks; do
+            echo "==> $mode (stretch)"
+            "$TEST" "--$mode"
+          done
+
       - name: Run UI snapshot
         run: |
           mkdir -p ui-snapshots
@@ -193,6 +209,23 @@ jobs:
             ir-level ir-state post-eq post-eq-state spectrum dry-center \
             detector detected-stage pitch pitch-low pitch-robust pitch-blocks; do
             echo "==> $mode"
+            "$TEST" "--$mode"
+          done
+
+      - name: Run pitch tests with the Stretch fallback engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST=build/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTest
+          [ -x "$TEST" ] || TEST="$TEST.exe"
+
+          # The Stretch fallback is the engine that ships without the optional
+          # Rubber Band runtime library, so the pitch modes are verified with
+          # it no matter which libraries the runner happens to have.
+          export NAMBERRY_PITCH_ENGINE=stretch
+
+          for mode in detected-stage pitch pitch-low pitch-robust pitch-blocks; do
+            echo "==> $mode (stretch)"
             "$TEST" "--$mode"
           done
 

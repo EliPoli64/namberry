@@ -26,6 +26,9 @@ public:
     void setQualityMode (PitchShifter::QualityMode quality);
     PitchShifter::QualityMode getQualityMode() const noexcept { return quality_; }
 
+    /// Name of the pitch engine in use ("RubberBand" or "Stretch").
+    const char* getEngineName() const noexcept { return stretch_.getEngineName(); }
+
     void setSemitones (float semitones);
     float getSemitones() const { return semitones_; }
 
