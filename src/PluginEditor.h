@@ -32,6 +32,13 @@ private:
     void buildUi();
     void layoutContent();
 
+    // MIDI learn: the header button lists every parameter, right-clicking a
+    // control targets just that one; both arm the map for the next CC.
+    void showMidiMenu();
+    void showMidiMenuFor (juce::Component* component);
+    void showParamMidiMenu (juce::Component* anchor, const juce::String& paramId);
+    void updateMidiBadges();
+
     // File picking: clicking a screen opens the folder popup, the Load button
     // opens the system file chooser.
     void openFilePopup (juce::Component& anchor,
@@ -68,6 +75,7 @@ private:
     bool windowIconSet_ = false;
     int windowIconAttempts_ = 0;
     juce::TextButton presetButton_;
+    juce::TextButton midiButton_;
     std::unique_ptr<juce::FileChooser> presetChooser_;
     std::unique_ptr<juce::FileChooser> fileChooser_;
     juce::File lastPresetFile_;

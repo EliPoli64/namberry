@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
 #include <tuple>
 
@@ -3930,6 +3931,155 @@ int runPersistenceTest()
     return passed ? 0 : 2;
 }
 
+// MIDI CC parameter control: learn, apply, remap, unmap and persistence.
+int runMidiTest()
+{
+    // The message manager must exist before the first triggerAsyncUpdate()
+    // (see runAcousticAutoOffTest).
+    juce::MessageManager::getInstance();
+
+    // Scratch settings: the learn path persists mappings, and this test must
+    // never touch the user's real NAMBerry.settings (AGENTS.md §11).
+    const juce::File scratchSettings ("/tmp/opencode/namberry-midi-test.settings");
+    scratchSettings.getParentDirectory().createDirectory();
+    scratchSettings.deleteFile();
+#if JUCE_WINDOWS
+    _putenv_s ("NAMBERRY_SETTINGS_FILE", scratchSettings.getFullPathName().toRawUTF8());
+#else
+    setenv ("NAMBERRY_SETTINGS_FILE", scratchSettings.getFullPathName().toRawUTF8(), 1);
+#endif
+
+    namberry::NAMBerryProcessor processor;
+    processor.setPlayConfigDetails (2, 2, 48000.0, 512);
+    processor.prepareToPlay (48000.0, 512);
+
+    auto& map = processor.getMidiControlMap();
+    auto& params = processor.getValueTreeState();
+
+    auto normalised = [&params] (const char* id) -> float
+    {
+        return params.getParameter (id)->getValue();
+    };
+
+    // One CC through the full processor, then a short message pump so a
+    // parked learn binding reaches handleAsyncUpdate().
+    auto sendCc = [&processor] (int cc, int value)
+    {
+        juce::AudioBuffer<float> buffer (2, 256);
+        buffer.clear();
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::controllerEvent (1, cc, value), 0);
+        processor.processBlock (buffer, midi);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+    };
+
+    bool accepts = processor.acceptsMidi();
+
+    // An unmapped CC must not move anything.
+    const float rateBefore = normalised ("chorusRate");
+    sendCc (7, 100);
+    const bool unmappedIdle = juce::approximatelyEqual (normalised ("chorusRate"), rateBefore);
+
+    // Learn: the first CC after armLearn binds and applies immediately. The
+    // expected value goes through the parameter's own conversion because
+    // convertFrom0to1() snaps to the parameter's interval.
+    auto* rateParam = params.getParameter ("chorusRate");
+    const float expectedRate = rateParam->convertTo0to1 (
+        rateParam->convertFrom0to1 (100.0f / 127.0f));
+
+    map.armLearn ("chorusRate");
+    const bool armed = map.isLearning();
+    sendCc (7, 100);
+    const bool learned = map.getMappedCc ("chorusRate") == 7
+                      && ! map.isLearning()
+                      && juce::approximatelyEqual (normalised ("chorusRate"), expectedRate);
+
+    // A mapped CC drives the parameter 0-127 onto its normalised range.
+    sendCc (7, 127);
+    const bool high = std::abs (normalised ("chorusRate") - 1.0f) < 1.0e-5f;
+    sendCc (7, 0);
+    const bool low = normalised ("chorusRate") < 1.0e-5f;
+
+    // Bool parameters respond too (>= 64 is on).
+    map.armLearn ("delayPingPong");
+    sendCc (9, 127);
+    const bool boolOn = normalised ("delayPingPong") > 0.99f;
+    sendCc (9, 0);
+    const bool boolOff = normalised ("delayPingPong") < 0.01f;
+    map.unmapParameter ("delayPingPong");
+
+    // Re-learning another parameter to the same CC moves the binding.
+    map.armLearn ("delayMix");
+    sendCc (7, 64);
+    const float rateFrozen = normalised ("chorusRate");
+    sendCc (7, 0);
+    const bool rebound = map.getMappedCc ("delayMix") == 7
+                      && map.getMappedCc ("chorusRate") == -1
+                      && juce::approximatelyEqual (normalised ("chorusRate"), rateFrozen);
+
+    // Unmapping silences the CC again.
+    map.unmapParameter ("delayMix");
+    const float mixFrozen = normalised ("delayMix");
+    sendCc (7, 32);
+    const bool unmapped = map.getMappedCc ("delayMix") == -1
+                       && juce::approximatelyEqual (normalised ("delayMix"), mixFrozen);
+
+    // Cancel Learn discards the armed target; a bogus target is a no-op.
+    map.armLearn ("delayTimeMs");
+    map.cancelLearn();
+    sendCc (11, 64);
+    map.armLearn ("noSuchParameter");
+    sendCc (11, 65);
+    const bool cancelled = map.getMappedCc ("delayTimeMs") == -1
+                        && ! map.isLearning();
+
+    // Two live mappings for the serialization and persistence checks.
+    map.armLearn ("masterOutput");
+    sendCc (11, 90);
+    map.armLearn ("roomAmount");
+    sendCc (12, 30);
+    const auto serialized = map.toString();
+
+    const bool persisted = scratchSettings.loadFileAsString().contains ("masterOutput");
+
+    // Round-trip through a fresh map.
+    namberry::MidiControlMap restored;
+    restored.setParameterLookup ([&params] (const juce::String& id)
+                                 { return params.getParameter (id); });
+    restored.fromString (serialized);
+    const bool roundTrip = restored.getMappedCc ("masterOutput") == 11
+                        && restored.getMappedCc ("roomAmount") == 12
+                        && restored.toString() == serialized;
+
+    // Clear All empties the table and the persisted settings.
+    map.clearAll();
+    const bool cleared = map.getNumMappings() == 0
+                      && map.toString().isEmpty()
+                      && ! scratchSettings.loadFileAsString().contains ("masterOutput");
+
+    const bool passed = accepts && unmappedIdle && armed && learned && high && low
+                     && boolOn && boolOff && rebound && unmapped && cancelled
+                     && persisted && roundTrip && cleared;
+
+    std::cout << "midi accepts=" << accepts
+              << " unmappedIdle=" << unmappedIdle
+              << " armed=" << armed
+              << " learned=" << learned
+              << " high=" << high
+              << " low=" << low
+              << " boolOn=" << boolOn
+              << " boolOff=" << boolOff
+              << " rebound=" << rebound
+              << " unmapped=" << unmapped
+              << " cancelled=" << cancelled
+              << " persisted=" << persisted
+              << " roundTrip=" << roundTrip
+              << " cleared=" << cleared
+              << " " << (passed ? "PASS" : "FAIL") << "\n";
+
+    return passed ? 0 : 2;
+}
+
 } // namespace
 
 int main (int argc, char** argv)
@@ -3982,6 +4132,9 @@ int main (int argc, char** argv)
 
     if (argc > 1 && juce::String (argv[1]) == "--acoustic-auto-off")
         return runAcousticAutoOffTest();
+
+    if (argc > 1 && juce::String (argv[1]) == "--midi")
+        return runMidiTest();
 
     if (argc > 1 && juce::String (argv[1]) == "--tone-match")
         return runToneMatchTest();

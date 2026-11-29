@@ -277,6 +277,15 @@ The header **Performance** toggle (parameter ID `reducedMotion`, kept for state 
   - Each slot has its own last-used folder (`lastReverbIrLeftDirectory` / `lastReverbIrRightDirectory`) and persisted path (`reverbIrLeftPath` / `reverbIrRightPath`), separate from the cabinet IRs. Presets store them as the `FILES` attributes `reverbIrLeft` / `reverbIrRight`; missing files warn without discarding parameter state. A v9 preset's single `reverbIr` path loads into the left slot.
 - **Parameters**: `reverbIrBypass` (default on), `reverbIrLeftMix` and `reverbIrRightMix` (0–100 %, default 25 %), `reverbIrLeftCutoff` and `reverbIrRightCutoff` (0.05–3 s, default 3 s), and `reverbIrLevel` (-24 to +12 dB, default 0 dB). State version 9 added the single `reverbIrMix`; version 10 replaces it with the two slot Mix parameters and seeds both from the old value. Version 11 adds the two Cutoff parameters with the maximum default. Version 12 replaces the pedal's global-Master link with the local Level parameter at unity gain. Version 13 adds the chorus stereo switch; version 14 adds the delay Tone/Fuzz parameters.
 
+### 4.16 MIDI CC Parameter Control (MIDI learn)
+- **Goal**: Let hardware controllers drive any parameter — every effect's knobs, toggles and bypasses, including the Post EQ bands — without fixed assignments.
+- **Implementation**:
+  - The processor accepts MIDI (`acceptsMidi() == true`) but only consumes control-change messages; note data is ignored and no MIDI is produced. `MidiControlMap` owns the mapping table: one parameter per CC and one CC per parameter, channel-agnostic.
+  - At the top of `processBlock()` the map scans raw MIDI bytes (no allocation on the audio thread). A mapped CC writes `value / 127` as the parameter's normalised value through `setValueNotifyingHost()`, so UI attachments and host automation recording follow the controller. Bool parameters turn on at CC ≥ 64; `convertFrom0to1()` snapping to the parameter's interval applies as with any other write.
+  - Learn: the editor arms one parameter (the header **MIDI** menu lists every parameter grouped by effect section, or right-clicking a control targets just that one). The first CC received afterwards binds to that parameter, applies its value immediately and disarms learn. Cancel Learn discards the armed target. The binding is parked on the audio thread and committed on the message thread via `AsyncUpdater`; a target re-armed in between drops the stale binding. Mapping or re-learning removes the parameter's previous CC and the CC's previous parameter.
+  - Mapped controls show a small badge dot, refreshed by the editor timer.
+- **Persistence**: mappings live in the per-user settings file (`midiMappings` key, `cc:parameterId;...` form), never in DAW state or presets, so one controller layout works across sessions and projects. Unknown or removed parameter IDs are skipped when loading. Tests run against a scratch settings file via the `NAMBERRY_SETTINGS_FILE` environment override so they cannot clobber the user's real settings.
+
 ---
 
 ---

@@ -9,7 +9,7 @@ follow the user, then update this file if the project convention has changed.
 NAMBerry is a **C++20 / JUCE 8.0.6 audio plugin** for guitar:
 
 - formats: **VST3** and **Standalone**
-- stereo in / stereo out, no MIDI
+- stereo in / stereo out; MIDI input drives CC parameter control only (no note data)
 - two NAM neural captures: pedal/preamp and amp
 - two IRs crossfaded by one Blend control
 - pitch/capo stage, tuner, gate, acoustic sim, compressor, pre/post EQ,
@@ -75,6 +75,7 @@ src/
   chorus_ensemble.cpp       three-voice stereo chorus
   post_effects.cpp
   room_sim.cpp
+  midi_control_map.cpp      MIDI CC -> parameter mappings (MIDI learn)
   directory_browser.cpp     legacy, compiled but not reachable from UI
   main.cpp                  standalone entry point
 
@@ -200,6 +201,7 @@ TEST=./build-standalone/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTes
 "$TEST" --acoustic-sim
 "$TEST" --acoustic-auto-off
 "$TEST" --tone-match
+"$TEST" --midi
 "$TEST" --ir-level
 "$TEST" --ir-state
 "$TEST" --post-eq
@@ -374,7 +376,9 @@ migrations in order from the stored version. Preset files use a root
 section for amp/pedal/IR paths.
 
 Do not put model/IR paths in DAW project state. They belong to the per-user
-`PropertiesFile` and to preset files:
+`PropertiesFile` and to preset files. MIDI CC mappings (MIDI learn) are user
+settings too: they live only in the `PropertiesFile` (`midiMappings` key),
+never in DAW state or presets. The settings file lives in:
 
 - Linux: `~/.config/NAMBerry/NAMBerry.settings`
 - macOS/Windows: standard app-data location under `NAMBerry/`
@@ -484,6 +488,9 @@ For a normal feature:
 - If a test depends on local files, do not “fix” it by committing fixtures.
   Use a temporary `/tmp/opencode` file or report the skip.
 - Scratch files go under `/tmp/opencode`, not in the repository.
+- Tests that construct `NAMBerryProcessor` write to the per-user settings file
+  by default. Set `NAMBERRY_SETTINGS_FILE` to a scratch path first (see
+  `runMidiTest`) so the test cannot clobber real user settings.
 - Inspect `git diff --check` and the final `git diff` before reporting.
 
 ## 12. Current documentation ownership

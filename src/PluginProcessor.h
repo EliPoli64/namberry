@@ -21,6 +21,7 @@
 #include "namberry/AcousticSim.h"
 #include "namberry/PostEffects.h"
 #include "namberry/RoomSim.h"
+#include "namberry/MidiControlMap.h"
 
 namespace namberry {
 
@@ -41,7 +42,10 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return JucePlugin_Name; }
-    bool acceptsMidi() const override { return false; }
+
+    /// MIDI input is consumed for CC parameter control ("MIDI learn") only;
+    /// the plugin produces no MIDI and never gates on note data.
+    bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
@@ -59,6 +63,11 @@ public:
 
     //==============================================================================
     juce::AudioProcessorValueTreeState& getValueTreeState() { return apvts_; }
+
+    /// MIDI CC → parameter mappings shared by every effect section. The editor
+    /// arms learn targets and reads mapping state from here; the map writes
+    /// parameters directly from processBlock.
+    MidiControlMap& getMidiControlMap() { return midiControlMap_; }
 
     // Model loading (called from editor drag-and-drop or file chooser)
     bool loadNamModel (const juce::File& file);
@@ -132,6 +141,12 @@ private:
     //==============================================================================
     juce::AudioProcessorValueTreeState apvts_;
     std::unique_ptr<juce::PropertiesFile> settings_;
+
+    // MIDI CC parameter control. Mappings persist next to the last-used
+    // directories; the table is loaded in the constructor and saved whenever
+    // the map reports a change.
+    MidiControlMap midiControlMap_;
+    void saveMidiMappings();
 
     // Raw Post EQ parameter pointers cached once so processBlock never has to
     // build parameter-ID strings on the audio thread.

@@ -837,6 +837,10 @@ public:
                   const juce::String& text, Kind kind = Kind::Knob,
                   bool invert = false)
     {
+        // Tagged so the editor's MIDI learn menu can resolve the parameter
+        // from any child component (slider, toggle, label).
+        getProperties().set ("paramId", paramId);
+
         addAndMakeVisible (label_);
         label_.setText (text, juce::dontSendNotification);
         label_.setJustificationType (juce::Justification::centred);
@@ -864,6 +868,8 @@ public:
             slider_.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 66, 18);
             slider_.setColour (juce::Slider::textBoxTextColourId, juce::Colours::white);
             slider_.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+            // Right-click is reserved for the MIDI learn menu.
+            slider_.setPopupMenuEnabled (false);
 
             if (param != nullptr && param->getLabel().isNotEmpty())
                 slider_.setTextValueSuffix (" " + param->getLabel());
@@ -912,6 +918,18 @@ public:
     void setAccentKnob()
     {
         slider_.getProperties().set ("accentKnob", 1);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        // Small accent dot in the corner: this control is mapped to a MIDI
+        // controller (see NAMBerryEditor::updateMidiBadges).
+        if (static_cast<bool> (getProperties().getWithDefault ("midiMapped", false)))
+        {
+            g.setColour (juce::Colour (kAccent));
+            g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f)
+                               .withPosition ((float) getWidth() - 10.0f, 1.0f));
+        }
     }
 
     void resized() override
@@ -1007,6 +1025,9 @@ class ModeSwitch : public juce::Component
 public:
     ModeSwitch (APVTS& state, const juce::String& paramId)
     {
+        // Tagged for the editor's MIDI learn menu (right-click).
+        getProperties().set ("paramId", paramId);
+
         addAndMakeVisible (toggle_);
         toggle_.setButtonText ({});
         toggle_.setMouseCursor (juce::MouseCursor::PointingHandCursor);
@@ -1027,6 +1048,14 @@ public:
         g.fillRoundedRectangle (plate, 5.0f);
         g.setColour (juce::Colour (kPanelLineStrong));
         g.drawRoundedRectangle (plate, 5.0f, 1.0f);
+
+        // Mapped-to-MIDI indicator, matching ParamControl's badge dot.
+        if (static_cast<bool> (getProperties().getWithDefault ("midiMapped", false)))
+        {
+            g.setColour (juce::Colour (kAccent));
+            g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f)
+                               .withPosition ((float) getWidth() - 10.0f, 1.0f));
+        }
 
         auto r = getLocalBounds().reduced (2);
         auto title = r.removeFromTop (18);
@@ -1316,6 +1345,9 @@ public:
                 bool invertState = true)
         : ledColour_ (ledColour), bodyColour_ (bodyColour), invert_ (invertState)
     {
+        // Tagged for the editor's MIDI learn menu (right-click).
+        getProperties().set ("paramId", paramId);
+
         addAndMakeVisible (button_);
         button_.setButtonText ({});
         button_.setMouseCursor (juce::MouseCursor::PointingHandCursor);
@@ -1335,6 +1367,14 @@ public:
     {
         const bool on = invert_ ? ! button_.getToggleState()
                                 : button_.getToggleState();
+
+        // Mapped-to-MIDI indicator, matching ParamControl's badge dot.
+        if (static_cast<bool> (getProperties().getWithDefault ("midiMapped", false)))
+        {
+            g.setColour (juce::Colour (kAccent));
+            g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f)
+                               .withPosition ((float) getWidth() - 10.0f, 1.0f));
+        }
 
         auto ledArea = getLocalBounds().removeFromTop (26);
         const auto ledCentre = ledArea.getCentre().toFloat();
@@ -4250,8 +4290,17 @@ NAMBerryEditor::NAMBerryEditor (NAMBerryProcessor& p)
     presetButton_.setTooltip ("Save or load a NAMBerry preset");
     presetButton_.onClick = [this] { showPresetMenu(); };
 
+    addAndMakeVisible (midiButton_);
+    midiButton_.setButtonText ("MIDI");
+    midiButton_.setTooltip ("Map MIDI controllers to any parameter. Right-click a "
+                            "control for a shortcut to learn or unmap just that one");
+    midiButton_.setColour (juce::TextButton::buttonOnColourId, juce::Colour (kAccent));
+    midiButton_.onClick = [this] { showMidiMenu(); };
+
     tabBar_.addChangeListener (this);
-    tabBar_.addMouseListener (this, true);
+    // One deep mouse listener on the editor serves both right-click menus:
+    // section bypass on the tabs, MIDI learn on parameter controls.
+    addMouseListener (this, true);
     addAndMakeVisible (tabBar_);
 
     viewport_.setViewedComponent (&content_, false);
@@ -4287,7 +4336,7 @@ NAMBerryEditor::NAMBerryEditor (NAMBerryProcessor& p)
 
 NAMBerryEditor::~NAMBerryEditor()
 {
-    tabBar_.removeMouseListener (this);
+    removeMouseListener (this);
     tabBar_.removeChangeListener (this);
     stopTimer();
     setLookAndFeel (nullptr);
@@ -5174,8 +5223,9 @@ void NAMBerryEditor::resized()
     auto r = getLocalBounds();
 
     auto header = r.removeFromTop (60);
-    auto headerControls = header.removeFromRight (360);
+    auto headerControls = header.removeFromRight (470);
     reducedMotionButton_.setBounds (headerControls.removeFromRight (190).withSizeKeepingCentre (180, 48));
+    midiButton_.setBounds (headerControls.removeFromRight (110).withSizeKeepingCentre (100, 44));
     presetButton_.setBounds (headerControls.removeFromRight (150).withSizeKeepingCentre (140, 44));
 
     auto tunerArea = header.withTrimmedLeft (200).reduced (0, 3);
@@ -5290,10 +5340,249 @@ void NAMBerryEditor::mouseDown (const juce::MouseEvent& event)
             if (button->getBounds().contains (position))
             {
                 toggleTabBypass (i);
-                break;
+                return;
             }
         }
     }
+
+    // Anywhere else, a right-click on a parameter control opens its MIDI
+    // learn menu.
+    showMidiMenuFor (event.eventComponent);
+}
+
+//==============================================================================
+// MIDI learn. Both entry points arm the map for the next incoming CC; the
+// mapping itself lives in the processor so it survives editor teardown.
+void NAMBerryEditor::showMidiMenuFor (juce::Component* component)
+{
+    while (component != nullptr && component != this)
+    {
+        const auto paramId = component->getProperties()
+                                 .getWithDefault ("paramId", {}).toString();
+
+        if (paramId.isNotEmpty())
+        {
+            showParamMidiMenu (component, paramId);
+            return;
+        }
+
+        component = component->getParentComponent();
+    }
+}
+
+void NAMBerryEditor::showParamMidiMenu (juce::Component* anchor,
+                                        const juce::String& paramId)
+{
+    auto& map = processor_.getMidiControlMap();
+    const int cc = map.getMappedCc (paramId);
+
+    juce::PopupMenu menu;
+    menu.addItem (1, cc >= 0 ? "MIDI Learn (replace CC " + juce::String (cc) + ")"
+                             : "MIDI Learn");
+
+    if (cc >= 0)
+        menu.addItem (2, "Unmap CC " + juce::String (cc));
+
+    if (map.isLearning())
+        menu.addItem (3, "Cancel MIDI Learn");
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (anchor),
+                        [this, paramId] (int result)
+                        {
+                            auto& target = processor_.getMidiControlMap();
+
+                            if (result == 1)
+                                target.armLearn (paramId);
+                            else if (result == 2)
+                                target.unmapParameter (paramId);
+                            else if (result == 3)
+                                target.cancelLearn();
+                        });
+}
+
+void NAMBerryEditor::showMidiMenu()
+{
+    auto& map = processor_.getMidiControlMap();
+
+    // Every parameter, grouped by effect section, so even controls without a
+    // static on-screen widget (the Post EQ bands) can be mapped.
+    static const std::pair<const char*, const char*> groups[] = {
+        { "impersonator", "Alter Ego" },
+        { "capo",         "Pitch" },
+        { "gate",         "Gate" },
+        { "acousticSim",  "Acoustic Sim" },
+        { "comp",         "Comp" },
+        { "pedal",        "Pedal" },
+        { "preEq",        "Pre EQ" },
+        { "amp",          "Amp" },
+        { "postEq",       "Post EQ" },
+        { "ir",           "IR" },
+        { "chorus",       "Chorus" },
+        { "flanger",      "Flanger" },
+        { "phaser",       "Phaser" },
+        { "delay",        "Delay" },
+        { "reverbIr",     "Reverb IR" },
+        { "reverb",       "Reverb" },
+        { "room",         "Room" },
+        { "masterOutput", "Master" },
+        { "inputGain",    "Input" },
+        { "tuningReference", "Tuner" },
+        { "preFxBypass",  "Sections" },
+        { "postFxBypass", "Sections" },
+        { "reducedMotion", "Sections" },
+    };
+
+    // Collect { id, display name } for every parameter.
+    std::vector<std::pair<juce::String, juce::String>> entries;
+
+    for (auto* parameter : processor_.getParameters())
+    {
+        auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*> (parameter);
+
+        if (withId != nullptr)
+            entries.emplace_back (withId->paramID, parameter->getName (60));
+    }
+
+    // Group by effect section (prefix match, first group wins), keeping the
+    // names alphabetical inside each group.
+    std::vector<bool> used (entries.size(), false);
+    std::vector<std::pair<juce::String, std::vector<int>>> sections;
+
+    for (const auto& [prefix, name] : groups)
+    {
+        std::vector<int> indices;
+
+        for (int i = 0; i < static_cast<int> (entries.size()); ++i)
+            if (! used[(size_t) i] && entries[(size_t) i].first.startsWith (prefix))
+            {
+                used[(size_t) i] = true;
+                indices.push_back (i);
+            }
+
+        std::sort (indices.begin(), indices.end(),
+                   [&entries] (int a, int b)
+                   { return entries[(size_t) a].second < entries[(size_t) b].second; });
+
+        if (! indices.empty())
+            sections.emplace_back (name, std::move (indices));
+    }
+
+    std::vector<int> leftovers;
+
+    for (int i = 0; i < static_cast<int> (entries.size()); ++i)
+        if (! used[(size_t) i])
+            leftovers.push_back (i);
+
+    std::sort (leftovers.begin(), leftovers.end(),
+               [&entries] (int a, int b)
+               { return entries[(size_t) a].second < entries[(size_t) b].second; });
+
+    if (! leftovers.empty())
+        sections.emplace_back ("Other", std::move (leftovers));
+
+    // One flat action list: learn menu item IDs are 1..learnCount and index
+    // straight into it, so the submenus can be built in any shape.
+    auto actions = std::make_shared<std::vector<juce::String>>();
+    juce::PopupMenu learnMenu;
+
+    for (const auto& [sectionName, indices] : sections)
+    {
+        juce::PopupMenu groupMenu;
+
+        for (const int index : indices)
+        {
+            const auto& id = entries[(size_t) index].first;
+            const int cc = map.getMappedCc (id);
+            auto text = entries[(size_t) index].second;
+
+            if (cc >= 0)
+                text << "  [CC " << cc << "]";
+
+            groupMenu.addItem (static_cast<int> (actions->size()) + 1, text);
+            actions->push_back (id);
+        }
+
+        learnMenu.addSubMenu (sectionName, groupMenu);
+    }
+
+    // Unmap entries continue the same ID space after the learn range.
+    auto unmapActions = std::make_shared<std::vector<juce::String>>();
+    juce::PopupMenu menu;
+    menu.addSubMenu ("Learn...", learnMenu);
+
+    const int learnCount = static_cast<int> (actions->size());
+
+    if (map.getNumMappings() > 0)
+    {
+        juce::PopupMenu unmapMenu;
+
+        for (const auto& [id, display] : entries)
+        {
+            const int cc = map.getMappedCc (id);
+
+            if (cc < 0)
+                continue;
+
+            unmapMenu.addItem (learnCount + static_cast<int> (unmapActions->size()) + 1,
+                               display + "  (CC " + juce::String (cc) + ")");
+            unmapActions->push_back (id);
+        }
+
+        menu.addSubMenu ("Unmap...", unmapMenu);
+    }
+
+    const int unmapCount = static_cast<int> (unmapActions->size());
+    const int cancelId = learnCount + unmapCount + 1;
+    const int clearId = learnCount + unmapCount + 2;
+
+    if (map.isLearning())
+        menu.addItem (cancelId, "Cancel Learn");
+
+    if (unmapCount > 0)
+        menu.addItem (clearId, "Clear All Mappings");
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&midiButton_),
+                        [this, actions, unmapActions, learnCount, unmapCount,
+                         cancelId, clearId] (int result)
+                        {
+                            auto& target = processor_.getMidiControlMap();
+
+                            if (result >= 1 && result <= learnCount)
+                                target.armLearn ((*actions)[(size_t) (result - 1)]);
+                            else if (result > learnCount && result <= learnCount + unmapCount)
+                                target.unmapParameter ((*unmapActions)[(size_t) (result - learnCount - 1)]);
+                            else if (result == cancelId)
+                                target.cancelLearn();
+                            else if (result == clearId)
+                                target.clearAll();
+                        });
+}
+
+void NAMBerryEditor::updateMidiBadges()
+{
+    std::function<void (juce::Component&)> visit = [this, &visit] (juce::Component& component)
+    {
+        const auto paramId = component.getProperties()
+                                 .getWithDefault ("paramId", {}).toString();
+
+        if (paramId.isNotEmpty())
+        {
+            const bool mapped = processor_.getMidiControlMap().isMapped (paramId);
+            const bool wasMapped = static_cast<bool> (
+                component.getProperties().getWithDefault ("midiMapped", false));
+
+            if (mapped != wasMapped)
+            {
+                component.getProperties().set ("midiMapped", mapped);
+                component.repaint();
+            }
+        }
+
+        for (auto* child : component.getChildren())
+            visit (*child);
+    };
+
+    visit (*this);
 }
 
 void NAMBerryEditor::toggleTabBypass (int tabIndex)
@@ -5393,6 +5682,9 @@ void NAMBerryEditor::timerCallback()
         updater();
 
     updateTabVisuals();
+    updateMidiBadges();
+    midiButton_.setToggleState (processor_.getMidiControlMap().isLearning(),
+                                juce::dontSendNotification);
 }
 
 } // namespace namberry

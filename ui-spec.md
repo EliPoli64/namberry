@@ -61,6 +61,11 @@ This document describes the visual language and interaction model for the **NAMb
 - The graph and readout update from host automation as well as mouse input.
 - The panel stretches with the window; the graph row absorbs leftover height.
 
+### MIDI learn (current JUCE UI)
+- The header **MIDI** button (beside **PRESET**) lists every parameter grouped by effect section; right-clicking any knob or footswitch offers the same learn/unmap actions for just that control.
+- While learn is armed, the first CC received binds to the armed parameter and the control follows the controller; the button highlights until the binding lands.
+- Mapped controls show a small indigo dot in the top-right corner.
+
 This is the current target design for the JUCE editor implementation.
 
 ---

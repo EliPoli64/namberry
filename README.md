@@ -380,7 +380,7 @@ Switching the delay off or changing between Ping-Pong and Mono clears its delay 
   - Linux: `~/.config/NAMBerry/NAMBerry.settings`
   - macOS/Windows: under the standard user application-data directory, in `NAMBerry/NAMBerry.settings`.
 
-DAW project state stores all parameter values through `AudioProcessorValueTreeState`; the model/IR paths and starting folders live in the per-user settings file. Existing projects with the old 0–1 modulation ranges are migrated once to the new percentage values when loaded, and projects from the four-slot IR era are converted to the two-IR Blend model once (the legacy `irMix`/`irPan`/`irPhase` parameters are dropped and `irBlend` is derived from which slots were up). Version 8 state migrates the old `imageMix` value to `roomAmount`, drops `imageWidth`/`imageMix` and the older room parameters, and defaults the new `delayPingPong` toggle on. Version 9 added `reverbIrBypass` (on) and a single `reverbIrMix`. Version 10 replaces that Mix with `reverbIrLeftMix` and `reverbIrRightMix`, seeded from the old value so older projects keep their wet level. Version 11 adds `reverbIrLeftCutoff` and `reverbIrRightCutoff`, defaulting to 3 s so existing IR tails are unchanged. Version 12 replaces the pedal's global-Master link with `reverbIrLevel` (default 0 dB) so the knob is a local wet boost/cut. Version 13 adds the chorus **Stereo** switch (on by default), and version 14 adds the delay **Tone** and **Fuzz** knobs (both 0 by default).
+DAW project state stores all parameter values through `AudioProcessorValueTreeState`; the model/IR paths, starting folders and MIDI controller mappings live in the per-user settings file. Existing projects with the old 0–1 modulation ranges are migrated once to the new percentage values when loaded, and projects from the four-slot IR era are converted to the two-IR Blend model once (the legacy `irMix`/`irPan`/`irPhase` parameters are dropped and `irBlend` is derived from which slots were up). Version 8 state migrates the old `imageMix` value to `roomAmount`, drops `imageWidth`/`imageMix` and the older room parameters, and defaults the new `delayPingPong` toggle on. Version 9 added `reverbIrBypass` (on) and a single `reverbIrMix`. Version 10 replaces that Mix with `reverbIrLeftMix` and `reverbIrRightMix`, seeded from the old value so older projects keep their wet level. Version 11 adds `reverbIrLeftCutoff` and `reverbIrRightCutoff`, defaulting to 3 s so existing IR tails are unchanged. Version 12 replaces the pedal's global-Master link with `reverbIrLevel` (default 0 dB) so the knob is a local wet boost/cut. Version 13 adds the chorus **Stereo** switch (on by default), and version 14 adds the delay **Tone** and **Fuzz** knobs (both 0 by default).
 
 ### UI
 
@@ -391,6 +391,7 @@ The editor is JUCE-native and hardware-inspired: a light studio palette (white a
 - an amplifier head on the Amp tab (tolex cabinet, gold faceplate, grille cloth with the model display, jewel pilot light),
 - brushed-aluminium rack units for the Post EQ and the IR cabinet loader,
 - a centred top tab bar with section icons (right-click any tab to bypass that section); **Input Gain** sits at the left end of that row and **Room** / **Master** at the right end,
+- a **MIDI** button and right-click menus for MIDI learn on any parameter, with a small dot marking mapped controls,
 - footswitch LEDs show **active** (not bypassed) state,
 - the Performance toggle stops the panel hover-glow animation, the live Post EQ spectrum and the remaining decorative timers,
 - a numeric reference field for the tuner.
@@ -645,6 +646,16 @@ Use **Room** in the top control row to add a little ambience; there is no separa
 
 The header **Performance** toggle makes the editor lighter: it snaps the panel hover-glow animation instead of animating it, stops the decorative section timers, skips the live Post EQ spectrum FFT and its repaints, skips the audio-thread spectrum tap, and draws the tuner without the moving strobe bands. Audio quality is unchanged. The setting is saved with the plugin state.
 
+### MIDI control
+
+NAMberry accepts MIDI CC input to drive any parameter — every knob, switch and bypass of every effect, including the Post EQ bands. Nothing is pre-assigned: you map controllers to parameters with MIDI learn.
+
+- The **MIDI** button in the header (next to **PRESET**) lists every parameter grouped by effect section. Pick one, then move a hardware controller: the first CC received is bound to that parameter and the control follows the controller from then on. The same menu unmaps individual bindings and clears them all.
+- **Right-click any knob or footswitch** for the same learn/unmap actions targeted at just that control.
+- A small dot on a control marks it as mapped to a controller.
+
+Mappings are one-to-one (a CC drives one parameter and a parameter takes one CC) and channel-agnostic: CC values 0–127 sweep the parameter's full range. The controller number is simply the next CC the plugin sees while learning, so rotary encoders and expression pedals both work by moving them at that moment (7-bit absolute CC). Mappings are stored per user in the settings file — not in DAW projects or presets — so one controller layout works across every session. The VST3 exposes a MIDI input event pin for this purpose; MIDI note data is ignored.
+
 ### Presets
 
 Use the **PRESET** button in the header:
@@ -666,7 +677,8 @@ The default preset folder is `NAMBerry/Presets` under the user application-data 
   - last pedal model path,
   - last IR path for each of the two cabinet slots,
   - last reverb IR path for each of the two slots,
-  - last preset directory.
+  - last preset directory,
+  - MIDI CC → parameter mappings (MIDI learn).
 
 If a saved file has moved, the loader shows no model/empty until it is reloaded; the path remains in the settings for when it returns.
 
@@ -707,6 +719,7 @@ cmake --build build --target NAMBerryOfflineTest NAMBerryUiSnapshot
 ./build/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTest --acoustic-sim
 ./build/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTest --acoustic-auto-off
 ./build/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTest --tone-match
+./build/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTest --midi
 ./build/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTest --ir-level
 ./build/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTest --ir-state
 ./build/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTest --post-eq
@@ -767,6 +780,7 @@ What they cover:
 - `--acoustic-sim`: verifies bypass pass-through, the Body/Top/Piezo knob curves, Level, every mode's output bounds and click-free mode/knob changes.
 - `--acoustic-auto-off`: verifies the sim force-bypasses the distortion, EQ and IR stages, restores them on disengagement while respecting manual changes, and treats a loaded preset as ground truth.
 - `--tone-match`: verifies Tone Match keeps the source brighter than a natural detune.
+- `--midi`: verifies MIDI CC parameter control — learn/bind/apply, 0–127 scaling, bool thresholds, one-to-one remapping, unmap, learn cancel, settings-file persistence and serialization round-trip. Runs against a scratch settings file via `NAMBERRY_SETTINGS_FILE`.
 - `--ir-level`: verifies unity level across the whole Blend range (0, 0.25, 0.5, 1) and untouched dry passthrough with no IR loaded.
 - `--ir-state`: verifies migration of legacy four-slot IR parameters to `irBlend`.
 - `--post-eq`: verifies the 8-band boost/cut, per-band curve types, HPF/LPF attenuation, bypass pass-through and the shared response calculation.

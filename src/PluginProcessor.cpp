@@ -4,6 +4,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 
 #include <cmath>
+#include <cstdlib>
 
 namespace namberry {
 
@@ -804,13 +805,29 @@ NAMBerryProcessor::NAMBerryProcessor()
     options.folderName = "NAMBerry";
     options.osxLibrarySubFolder = "Application Support";
 
-    const auto settingsFile =
+    auto settingsFile =
         juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
             .getChildFile ("NAMBerry")
             .getChildFile ("NAMBerry.settings");
 
+    // Tests point NAMBERRY_SETTINGS_FILE at a scratch file (see AGENTS.md §11)
+    // so they cannot clobber the user's real settings.
+    if (const char* overridePath = std::getenv ("NAMBERRY_SETTINGS_FILE"))
+        if (overridePath[0] != '\0')
+            settingsFile = juce::File (juce::String::fromUTF8 (overridePath));
+
     settingsFile.getParentDirectory().createDirectory();
     settings_ = std::make_unique<juce::PropertiesFile> (settingsFile, options);
+
+    // MIDI CC → parameter mappings ("MIDI learn") persist next to the
+    // last-used directories. The lookup resolves parameter IDs lazily so the
+    // map never owns APVTS internals.
+    midiControlMap_.setParameterLookup ([this] (const juce::String& id)
+    {
+        return apvts_.getParameter (id);
+    });
+    midiControlMap_.onMappingsChanged = [this] { saveMidiMappings(); };
+    midiControlMap_.fromString (settings_->getValue ("midiMappings"));
 
     postEqParams_.bypass = apvts_.getRawParameterValue ("postEqBypass");
 
@@ -942,6 +959,11 @@ void NAMBerryProcessor::releaseResources()
 void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
 {
     juce::ScopedNoDenormals noDenormals;
+
+    // MIDI CC mappings first so a controller move takes effect in this block.
+    // Mapped CCs write parameters through setValueNotifyingHost(); learn
+    // bindings are parked for handleAsyncUpdate(). No notes are consumed here.
+    midiControlMap_.handleMidiBuffer (midiMessages);
 
     // Clear unused output channels
     for (auto i = getTotalNumInputChannels(); i < getTotalNumOutputChannels(); ++i)
@@ -1763,6 +1785,15 @@ void NAMBerryProcessor::setIrDirectory (const juce::File& directory)
     if (settings_ != nullptr && directory.isDirectory())
     {
         settings_->setValue ("lastIrDirectory", directory.getFullPathName());
+        settings_->saveIfNeeded();
+    }
+}
+
+void NAMBerryProcessor::saveMidiMappings()
+{
+    if (settings_ != nullptr)
+    {
+        settings_->setValue ("midiMappings", midiControlMap_.toString());
         settings_->saveIfNeeded();
     }
 }

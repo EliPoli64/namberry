@@ -90,6 +90,7 @@ target_sources(NAMBerry PRIVATE
     src/noise_gate.cpp
     src/post_effects.cpp
     src/room_sim.cpp
+    src/midi_control_map.cpp
 )
 
 target_include_directories(NAMBerry
