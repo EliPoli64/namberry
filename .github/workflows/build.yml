@@ -104,6 +104,13 @@ jobs:
             "$TEST" "--$mode"
           done
 
+      - name: Verify embedded SVGs are font-independent
+        run: |
+          if grep -R "<text" src/*.svg; then
+            echo "SVG <text> requires a system font; convert text to paths instead."
+            exit 1
+          fi
+
       - name: Run UI snapshot
         run: |
           mkdir -p ui-snapshots

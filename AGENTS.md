@@ -414,6 +414,10 @@ The editor is `src/PluginEditor.cpp` (large, JUCE-native). It uses:
 Guidelines:
 
 - Use `juce::` explicitly. Do not introduce Qt/QML.
+- Embedded SVGs must be path-only. Do not use SVG `<text>`: JUCE's SVG parser
+  creates a `juce::Font` from `font-family`, and a missing system font makes
+  `Typeface::getMetrics()` dereference a null typeface during `paint()`. Convert
+  lettering to paths (or use one of the embedded TTFs) before adding an asset.
 - Put private UI helper classes in an anonymous namespace in
   `PluginEditor.cpp` unless they truly need a header.
 - Follow the existing palette constants: `kBg`, `kPanel`, `kPanelLine`,
