@@ -67,13 +67,15 @@ src/
   acoustic_sim.cpp
   compressor.cpp
   multi_band_eq.cpp         three-band Pre-EQ
+  clean_boost.cpp           transparent post-pre-EQ gain stage
+  wah_effects.cpp           manual/MIDI wah, auto-wah and envelope filter
   post_amp_eq.cpp           eight-band Post-EQ
   signal_spectrum.cpp       lock-free spectrum tap for the Post EQ graph
-  ir_loader.cpp
-  reverb_ir_loader.cpp      two parallel stereo Post FX reverb IRs with L/R Mix, tail Cutoff and local wet boost/cut
-  modulation_effects.cpp
+  ir_loader.cpp             two cabinet IRs with Blend and per-slot polarity
+  reverb_ir_loader.cpp      two parallel stereo Post FX reverb IRs with L/R Mix, tail Cutoff, per-slot polarity and local wet boost/cut
+  modulation_effects.cpp    shared LFO, flanger delay core and phaser
   chorus_ensemble.cpp       three-voice stereo chorus
-  post_effects.cpp
+  post_effects.cpp          chorus, flanger, delay and algorithmic reverb
   room_sim.cpp
   midi_control_map.cpp      MIDI CC -> parameter mappings (MIDI learn)
   directory_browser.cpp     legacy, compiled but not reachable from UI
@@ -194,6 +196,7 @@ TEST=./build-standalone/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTes
 "$TEST" --chorus-ensemble
 "$TEST" --room
 "$TEST" --modulation
+"$TEST" --wah-boost
 "$TEST" --fx-state
 "$TEST" --preset
 "$TEST" --compressor
@@ -237,7 +240,9 @@ The no-argument smoke test uses the dry/effect chain without a NAM model.
 ### UI snapshots
 
 ```bash
-./build-standalone/NAMBerryUiSnapshot_artefacts/Release/NAMBerryUiSnapshot \
+# Use a 24-bit virtual screen when running headless (Xvfb).
+xvfb-run -a -s "-screen 0 1280x800x24" \
+  ./build-standalone/NAMBerryUiSnapshot_artefacts/Release/NAMBerryUiSnapshot \
   /tmp/opencode/namberry-ui
 ```
 
@@ -253,9 +258,11 @@ browser.png
 browser-ir.png
 ```
 
-The tool is headless and also performs interaction checks: Post EQ drag,
-wheel-Q, double-click reset, and focused-band Boost/Q knobs. If you change
-layout geometry or component names, update `tests/ui_snapshot.cpp` and rerun it.
+The tool is headless and also performs interaction checks: it verifies the
+editor opens on the Amp tab, clicks the IR polarity toggle, and exercises the
+Post EQ drag, wheel-Q, double-click reset, and focused-band Boost/Q knobs. If
+you change layout geometry or component names, update `tests/ui_snapshot.cpp`
+and rerun it.
 
 ## 6. Architecture and invariants
 
@@ -265,19 +272,23 @@ Keep this order unless the task explicitly changes it:
 
 ```
 Input
+  -> Input Gain
   -> Tuner (detection only)
   -> Impersonator
   -> Pitch (capo / drop tune)
   -> Noise Gate
   -> Acoustic Sim
   -> Compressor
+  -> Wah / Auto-Wah / Envelope Filter / Phaser
   -> NAM Pedal / Preamp
   -> Pre-Amp EQ
+  -> Clean Boost
   -> NAM Amp
   -> Post-Amp EQ
-  -> IR Loader (2 IRs + Blend)
-  -> Post FX (Chorus / Flanger / Phaser / Image / Delay / Reverb)
-  -> Reverb IR (two parallel stereo IR slots, independent L/R Mix and tail Cutoff)
+  -> IR Loader (2 IRs + Blend, per-slot polarity)
+  -> Post FX (Chorus / Flanger / Delay / Reverb)
+  -> Reverb IR (two parallel stereo IR slots, independent L/R Mix, tail Cutoff, per-slot polarity)
+  -> Room
   -> Master Output
 ```
 
@@ -293,7 +304,8 @@ Important details:
   `setLatencySamples()` from `processBlock`.
 - **Acoustic Sim auto-off is message-thread bookkeeping.** The audio thread
   detects the engage edge; `handleAsyncUpdate()` flips pre-EQ/post-EQ/IR/amp/
-  pedal bypasses. Preserve the saved/restore logic and preset ground-truth rule.
+  pedal/clean-boost bypasses. Preserve the saved/restore logic and preset
+  ground-truth rule.
 - **IR Blend must stay unity-sum.** With both IRs loaded, gains are `1-blend`
   and `blend`. With one loaded, that IR plays at unity.
 - **Master output includes a fixed +6 dB trim** on top of the saved Master
@@ -367,7 +379,9 @@ Current state versions in `PluginProcessor.cpp`:
 constexpr int kPostFxStateVersion = 3;
 constexpr int kIrStateVersion = 4;
 constexpr int kPostEqStateVersion = 6;
-constexpr int kFxStateVersion = 14;
+constexpr int kDelayToneStateVersion = 14;
+constexpr int kWahBoostStateVersion = 15;
+constexpr int kFxStateVersion = 15;
 ```
 
 `getStateInformation()` writes `fxVersion`; `setStateInformation()` runs the
@@ -391,7 +405,7 @@ user without discarding the parameter state.
 The editor is `src/PluginEditor.cpp` (large, JUCE-native). It uses:
 
 - a custom `HardwareLookAndFeel`
-- five tabs: Pre FX, Amp, Post EQ, IR, Post FX
+- seven tabs: Pre FX, Envelope/Phase, Boost, Amp, IR, Post EQ, Post FX (opens on Amp)
 - `SectionPanel` rack/pedal/amp containers
 - APVTS `SliderAttachment` / `ButtonAttachment` for standard controls
 - custom graphical editors that cache settings and poll at ~30 Hz

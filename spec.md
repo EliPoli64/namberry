@@ -5,7 +5,7 @@
 **NAMBerry** is a universal audio plugin that builds upon the foundation of NAM Universal but introduces a more comprehensive and better-implemented signal chain. The goal is to provide guitarists and producers with an all-in-one "amp-in-a-box" solution that rivals dedicated hardware.
 
 ### Key Differentiators from NAM Universal
-- **Expanded FX Chain**: Includes a full suite of studio-quality effects (Compressor, Overdrive, 3-band pre-EQ, 8-band graphical post-EQ, Chorus/Phaser/Flanger, Room, Delay, Reverb) integrated directly into the plugin, rather than relying on external plugins for basic tone shaping.
+- **Expanded FX Chain**: Includes a full suite of studio-quality effects (Compressor, wah/auto-wah/envelope filter, 3-band pre-EQ, clean boost, 8-band graphical post-EQ, Chorus/Flanger/Phaser, Room, Delay, Reverb) integrated directly into the plugin, rather than relying on external plugins for basic tone shaping.
 - **2-IR Loader with one Blend knob**: the same dual-cabinet idea as NAM Universal's loader, reduced to a single crossfading control instead of per-slot level/pan/phase mixers.
 - **Enhanced Amp Control**: Dedicated controls for Gain, Presence, Depth, and Output Volume, providing a more tactile "amp-like" feel compared to the OOMPH/SPARKLE impedance interaction model.
 - **True Static Linking**: Compiled with static libraries for Linux, Windows, and macOS to ensure maximum compatibility and ease of distribution without runtime dependency issues.
@@ -30,15 +30,17 @@
 ### 3.1 Signal Flow (Stereo Path)
 
 ```
-Input → Input Gain (−24…+24 dB, default 0 dB) → Tuner (detect) → Impersonator (pickup shaper) → Pitch (capo/drop) → Noise Gate → Acoustic Sim → Compressor → NAM Pedal/Preamp → Pre-Amp EQ →
+Input → Input Gain (−24…+24 dB, default 0 dB) → Tuner (detect) → Impersonator (pickup shaper) → Pitch (capo/drop) → Noise Gate → Acoustic Sim → Compressor →
+Wah / Auto-Wah / Envelope Filter / Phaser →
+NAM Pedal/Preamp → Pre-Amp EQ → Clean Boost →
 NAM Amp Loader (Gain, Bass, Mid, Treble, Presence, Depth, Output) →
-Post-Amp EQ (8-band graphical) → IR Loader (IR 1 / IR 2 + Blend) →
-Post Effects (Chorus / Vibrato, Flanger, Phaser, Delay, Reverb) → Reverb IR (two parallel stereo convolution slots with independent Mix, tail Cutoff and a local wet boost/cut Master) → Room (short dark ambience) → Master (+6 dB fixed trim) → Output
+Post-Amp EQ (8-band graphical) → IR Loader (IR 1 / IR 2 + Blend, per-slot polarity) →
+Post Effects (Chorus / Vibrato, Flanger, Delay, Reverb) → Reverb IR (two parallel stereo convolution slots with independent Mix, tail Cutoff, per-slot polarity and a local wet boost/cut Master) → Room (short dark ambience) → Master (+6 dB fixed trim) → Output
 ```
 
 ### 3.2 UI Section Order
 
-The editor should be organized into the following five sections, in this exact order:
+The editor is organized into the following seven tabs, in this exact order:
 
 1. Pre Effects (the tuner stays in the editor header on every tab)
    - Impersonator (pickup shaper)
@@ -46,9 +48,16 @@ The editor should be organized into the following five sections, in this exact o
    - Gate
    - Acoustic Sim
    - Compressor
-   - Pedal
+2. Envelope/Phase
+   - Wah (manual/MIDI)
+   - Auto-Wah (LFO)
+   - Envelope Filter (dynamics)
+   - Phaser
+3. Boost
+   - Pedal (NAM pedal model)
    - Pre EQ (3 bands plus a Volume trim)
-2. Amp
+   - Clean Boost
+4. Amp
    - Tap-to-list model LCD (opens the folder popup), **LOAD** (system file browser) and arrows
    - Gain
    - Bass
@@ -57,7 +66,9 @@ The editor should be organized into the following five sections, in this exact o
    - Presence
    - Depth
    - Output
-3. Post Amp EQ
+5. IR
+   - 2 IR rows (filename screen, **Ø** polarity button, **LOAD**, arrows), one Blend knob, section bypass
+6. Post Amp EQ
    - Full-width, full-height graphical 8-band EQ
    - A label above the graph shows the focused band number and its frequency (or the focused HPF/LPF)
    - Draggable nodes for frequency and gain, mouse wheel for Q
@@ -66,19 +77,16 @@ The editor should be organized into the following five sections, in this exact o
    - Adjustable high-pass and low-pass filters with draggable cutoff handles
    - Live magnitude spectrum of the post-EQ signal drawn behind the response curve
    - Flat and bypass controls
-4. IR
-   - 2 IR rows (filename screen, **LOAD**, arrows), one Blend knob, section bypass
-5. Post Effects
+7. Post Effects
    - Chorus / Vibrato (100 % Mix removes the dry signal)
    - Flanger
-   - Phaser
    - Delay
    - Reverb
-   - Reverb IR (two long IR filename rows + L/R Mix and Cutoff, accented Mix knobs, local boost/cut Master, styled as a footswitchable pedal)
+   - Reverb IR (two long IR filename rows with **Ø** polarity + L/R Mix and Cutoff, accented Mix knobs, local boost/cut Master, styled as a footswitchable pedal)
 
-This order keeps the pedal before the amp, keeps all pre-amp shaping before the core amp model, and preserves the clear signal-flow layout the plugin UI should reflect.
+This order keeps the pedal before the amp, keeps all pre-amp shaping before the core amp model, and preserves the clear signal-flow layout the plugin UI should reflect. The editor opens on the **Amp** tab.
 
-Each tab uses a hardware icon (pedal, amp, EQ, speaker, sparkle) with a small label. Right-click any tab to bypass that section; the icon dims and shows a red LED while bypassed.
+Each tab uses a hardware icon (pedal, amp, EQ, speaker, sparkle) with a small label. Right-click any tab to bypass that section; the icon dims and shows a red LED while bypassed. The **Envelope/Phase** and **Boost** tabs group several units, so right-clicking them toggles every unit in the group.
 
 A persistent bottom strip groups **Input Gain** (−24…+24 dB, default 0 dB), the tab buttons and **Room** / **Master** (master Output) into one centred row, with the knobs sitting immediately beside the tab bar. The tab buttons are a fixed, generous size with a larger icon and label.
 
@@ -95,16 +103,18 @@ The header **Performance** toggle (parameter ID `reducedMotion`, kept for state 
 - **DSP Modules** (Each as a separate class derived from `juce::dsp::ProcessorBase` or similar):
   - `NoiseGate` (default release 20 ms; threshold, attack and bypass are also exposed)
   - `Compressor` (multi-band or single-band with sidechain)
+  - `WahEffects` (`ManualWah`, `AutoWah`, `EnvelopeFilter`: resonant TPT lowpass pedals with smoothed cutoff and wet/dry mix)
+  - `CleanBoost` (smoothed −12…+12 dB post-pre-EQ gain)
   - `NamPedalLoader` (second NAM model for pedal/preamp captures — not a waveshaper)
   - `MultiBandEQ` (3-band Low/Mid/High pre-amp EQ)
   - `PostAmpEQ` (8-band graphical post-amp EQ plus high-pass/low-pass)
   - `SignalSpectrum` (lock-free post-EQ signal tap: audio thread copies samples into a FIFO, the editor runs the FFT and draws the live magnitude trace)
   - `NamModelLoader` (wraps `NeuralAmpModelerCore` / `NeuralAudio`)
-  - `IrLoader` (2 slots, each with an `dsp::Convolution` instance, blended by one crossfade)
-  - `ReverbIrLoader` (two parallel `dsp::Convolution` Post FX slots, each with a smoothed wet Mix and a message-thread tail Cutoff that trims the loaded IR)
+  - `IrLoader` (2 slots, each with an `dsp::Convolution` instance, blended by one crossfade, with per-slot smoothed polarity inversion)
+  - `ReverbIrLoader` (two parallel `dsp::Convolution` Post FX slots, each with a smoothed wet Mix, a message-thread tail Cutoff that trims the loaded IR, and per-slot polarity inversion)
   - `ModulationLfo` (shared sine/triangle LFO)
   - `ChorusEnsemble` (three-voice stereo chorus) and `ModulatedDelay` (flanger delay core with feedback)
-  - `Phaser` (selectable 4/8/12-stage all-pass cascade)
+  - `Phaser` (selectable 4/8/12-stage all-pass cascade, now owned by the processor in the pre-amp position)
   - `RoomSim` (two short, offset filtered delays with low feedback and a single amount control)
   - `Delay` (ping-pong stereo or centred mono, with feedback, mix, time, tone tilt and fuzz saturation)
   - `Reverb` (algorithmic or convolution-based)
@@ -131,10 +141,11 @@ The header **Performance** toggle (parameter ID `reducedMotion`, kept for state 
 - **Goal**: Load two cabinet IRs and crossfade between them with one knob.
 - **Implementation**:
   - Use two instances of `juce::dsp::Convolution`.
-  - Each row owns its filename screen (tap → folder popup), **LOAD** button and previous/next arrows. There are no per-slot mix, pan or phase controls; Blend is the only knob on the tab.
+  - Each row owns its filename screen (tap → folder popup), a **Ø** polarity toggle, **LOAD** button and previous/next arrows. There are no per-slot mix or pan controls; Blend is the only mix knob on the tab.
+  - **Polarity**: `irInvert0` / `irInvert1` apply a smoothed ±1 gain per slot after convolution, so blending two out-of-phase cabinets can be corrected without a click.
   - **Blending**: the `irBlend` parameter (0–100 %) sets gains `1 − blend` and `blend`, which sum to unity, so the cabinet level stays constant across the range. With only one IR loaded that IR plays at unity; with none loaded the section passes the dry signal through.
   - **Smooth Switching**: IR loading stays asynchronous — the new IR is prepared off the audio thread and swapped in, so playback never drops out.
-  - **State migration**: projects saved with the legacy four-slot model drop `irMix*`/`irPan*`/`irPhase*` and gain an `irBlend` derived from which slots were up (second slot alone → Blend 100 %, otherwise 0 %).
+  - **State migration**: projects saved with the legacy four-slot model drop `irMix*`/`irPan*`/`irPhase*` and gain an `irBlend` derived from which slots were up (second slot alone → Blend 100 %, otherwise 0 %). Version 15 adds the two polarity toggles at the neutral (off) value.
 
 ### 4.3 EQs (Pre and Post Amp)
 - **Goal**: Provide tone shaping before and after the NAM model.
@@ -168,13 +179,13 @@ The header **Performance** toggle (parameter ID `reducedMotion`, kept for state 
   - Placed before the NAM Amp Loader per the signal flow (and bypassable when no pedal model is loaded).
   - A built-in `std::tanh` waveshaper is **not** used for this stage: tone and character come entirely from the loaded NAM model.
 
-### 4.6 Modulation (Chorus/Flanger/Phaser)
-- **Goal**: Provide three independent, footswitchable modulation pedals with the parameter ranges from `fx-spec.md`.
+### 4.6 Modulation (Chorus / Flanger / Phaser)
+- **Goal**: Provide three independent, footswitchable modulation pedals with the parameter ranges from `fx-spec.md`. Chorus and flanger live in Post FX; the phaser moved to the pre-amp Envelope/Phase group.
 - **Implementation**:
   - A shared `ModulationLfo` class provides sine and triangle modulation with smoothed rate and optional per-channel phase offset.
   - **Chorus**: A Boss-style three-voice stereo ensemble. One mono delay buffer is read at three taps with 0°/120°/240° LFO phases panned left/centre/right. Each voice sums a slow sine LFO (the Rate knob) with a faster shallow sine (6× Rate, clamped to 2–8 Hz). Controls: Rate 0.1–5 Hz (0.8), Depth 0–100 % (50), Feedback 0–70 % (15), Delay 5–30 ms (15), Mix 0–100 % (50), and a **Stereo** switch (on by default).
   - **Flanger**: A shorter stereo delay using a triangle LFO and a signed feedback path. Controls: Rate 0.05–10 Hz (0.4), Depth 0–100 % (60), Manual 0.5–10 ms (2), Feedback −95…+95 % (40), Mix 0–50 % (50).
-  - **Phaser**: Cascaded first-order all-pass stages with a sine LFO sweeping around 600 Hz by up to ±1.5 octaves at full depth. Controls: Rate 0.05–8 Hz (0.5), Depth 0–100 % (70), Feedback 0–90 % (30), Stages 4/8/12 (8), Mix 0–50 % (50).
+  - **Phaser**: Cascaded first-order all-pass stages with a sine LFO sweeping around 600 Hz by up to ±1.5 octaves at full depth. Controls: Rate 0.05–8 Hz (0.5), Depth 0–100 % (70), Feedback 0–90 % (30), Stages 4/8/12 (8), Mix 0–50 % (50). The DSP is unchanged, but the processor owns the instance in the pre-amp group after the envelope filter and before the NAM pedal.
   - Mix runs from 0 % (dry) to 100 % (no dry, pure vibrato); 50 % keeps the classic chorus blend. The wet path is boosted 2× up to 50 % mix; above that the wet gain stays fixed and only the dry fades, so full wet does not jump in level. The **Stereo** switch crossfades the panned voices to a centred mono wet signal so the whole effect can run in mono. Chorus uses Lagrange3rd fractional delay taps with a 120 Hz high-pass, a 5.5 kHz low-pass and gentle saturation for a BBD-like wet voice; flanger uses a linear fractional delay line with feedback. The phaser uses 4, 8 or 12 all-pass stages and feedback.
   - Each effect has its own bypass footswitch and resets its delay/filter state when bypassed.
 
@@ -275,7 +286,8 @@ The header **Performance** toggle (parameter ID `reducedMotion`, kept for state 
   - With no IR loaded, both Mix knobs at 0 %, or while bypassed the stage is an exact passthrough. Engaging bypass clears both convolution tails so stale reverb cannot leak through. `reset()` also snaps the Mix gains without unloading the IRs.
   - The editor reuses the cabinet loader's filename screen, folder popup, **LOAD** button, arrows and drag-and-drop, but gives the screen more width by narrowing the file controls. It presents two rows in a `UnitStyle::Pedal` with accented **Mix L** / **Mix R** knobs, **Cutoff L** / **Cutoff R** knobs, a **Master** knob bound to `reverbIrLevel` for a local wet boost/cut, and a shared bypass footswitch.
   - Each slot has its own last-used folder (`lastReverbIrLeftDirectory` / `lastReverbIrRightDirectory`) and persisted path (`reverbIrLeftPath` / `reverbIrRightPath`), separate from the cabinet IRs. Presets store them as the `FILES` attributes `reverbIrLeft` / `reverbIrRight`; missing files warn without discarding parameter state. A v9 preset's single `reverbIr` path loads into the left slot.
-- **Parameters**: `reverbIrBypass` (default on), `reverbIrLeftMix` and `reverbIrRightMix` (0–100 %, default 25 %), `reverbIrLeftCutoff` and `reverbIrRightCutoff` (0.05–3 s, default 3 s), and `reverbIrLevel` (-24 to +12 dB, default 0 dB). State version 9 added the single `reverbIrMix`; version 10 replaces it with the two slot Mix parameters and seeds both from the old value. Version 11 adds the two Cutoff parameters with the maximum default. Version 12 replaces the pedal's global-Master link with the local Level parameter at unity gain. Version 13 adds the chorus stereo switch; version 14 adds the delay Tone/Fuzz parameters.
+  - Each row has a **Ø** polarity toggle (`reverbIrLeftInvert` / `reverbIrRightInvert`) that applies a smoothed ±1 gain after convolution, so flipping it cannot click.
+- **Parameters**: `reverbIrBypass` (default on), `reverbIrLeftMix` and `reverbIrRightMix` (0–100 %, default 25 %), `reverbIrLeftCutoff` and `reverbIrRightCutoff` (0.05–3 s, default 3 s), `reverbIrLevel` (-24 to +12 dB, default 0 dB), and the two polarity toggles (off by default). State version 9 added the single `reverbIrMix`; version 10 replaces it with the two slot Mix parameters and seeds both from the old value. Version 11 adds the two Cutoff parameters with the maximum default. Version 12 replaces the pedal's global-Master link with the local Level parameter at unity gain. Version 13 adds the chorus stereo switch; version 14 adds the delay Tone/Fuzz parameters; version 15 adds the cabinet and reverb IR polarity toggles.
 
 ### 4.16 MIDI CC Parameter Control (MIDI learn)
 - **Goal**: Let hardware controllers drive any parameter — every effect's knobs, toggles and bypasses, including the Post EQ bands — without fixed assignments.
@@ -286,7 +298,18 @@ The header **Performance** toggle (parameter ID `reducedMotion`, kept for state 
   - Mapped controls show a small badge dot, refreshed by the editor timer.
 - **Persistence**: mappings live in the per-user settings file (`midiMappings` key, `cc:parameterId;...` form), never in DAW state or presets, so one controller layout works across sessions and projects. Unknown or removed parameter IDs are skipped when loading. Tests run against a scratch settings file via the `NAMBERRY_SETTINGS_FILE` environment override so they cannot clobber the user's real settings.
 
----
+### 4.17 Wah, Auto-Wah and Envelope Filter
+- **Goal**: Three resonant filter pedals before the NAM pedal, covering manual/MIDI wah, LFO auto-wah and dynamics-driven envelope filtering.
+- **Implementation**:
+  - `WahFilterCore` wraps one `juce::dsp::StateVariableTPTFilter<float>` per channel in lowpass mode. Cutoff and wet/dry mix are smoothed; the cutoff is updated per sample so LFO and envelope sweeps stay continuous.
+  - **ManualWah**: `wahPosition` (0–100 %, default 50) maps logarithmically to an 80 Hz–4 kHz cutoff; `wahQ` (0.5–10, default 2.5) and `wahMix` (0–100 %, default 100). Map a MIDI CC/expression pedal to `wahPosition` for a classic wah.
+  - **AutoWah**: `autoWahRate` (0.05–10 Hz, default 1), `autoWahDepth` (0–100 %, default 50), `autoWahFreq` (80 Hz–4 kHz, default 700), `autoWahQ`, `autoWahMix` and `autoWahWave` (sine/triangle). The LFO sweeps the cutoff by ±1.5 octaves at full depth; the waveform only resets the LFO when the choice changes.
+  - **EnvelopeFilter**: `envFilterSensitivity` (0–100 %), `envFilterDepth`, `envFilterFreq`, `envFilterQ`, `envFilterAttack`, `envFilterRelease`, `envFilterMode` (up/down, default up), `envFilterMix`. A rectified, attack/release-smoothed input envelope moves the cutoff around the centre frequency.
+  - Each pedal has its own bypass (`wahBypass`, `autoWahBypass`, `envFilterBypass`, all default on). They sit after the compressor and before the NAM pedal, and `preFxBypass` gates the whole group.
+
+### 4.18 Clean Boost
+- **Goal**: A transparent post-pre-EQ level lift before the amp.
+- **Implementation**: `CleanBoost` applies a smoothed `boostLevel` gain (−12…+12 dB, default 0) after the pre-amp EQ and before the NAM amp. `boostBypass` defaults off (active) and passes the signal through at unity. Acoustic Sim auto-off force-bypasses it alongside the pedal, amp, EQs and IR. State version 15 adds both parameters.
 
 ---
 

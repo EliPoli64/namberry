@@ -14,14 +14,15 @@
 > wordmark. The hardware rendering returned in an improved form: realistic
 > stompbox pedals (screen-printed titles, 3D die-cast enclosures, metal knobs
 > with chassis-coloured arcs/pointers, LEDs with glow halos, footswitches) on Pre
-> FX and Post FX, an amplifier head on the Amp tab (tolex, gold faceplate,
-> grille cloth with the model display, jewel pilot light), and brushed-aluminium
-> rack units for the Post EQ and the IR cabinet loader. The tab bar is centred in
-> a top control row that also carries **Input Gain** at the left end and **Room** /
-> **Master** at the right end. Filenames, the tuner and the EQ graph use dark LCD
-> readouts for visibility on every chassis colour. The Post EQ interaction model
-> and the set of stable component names used by the headless snapshot test were
-> preserved.
+> FX, Envelope/Phase, Boost and Post FX, an amplifier head on the Amp tab (tolex,
+> gold faceplate, grille cloth with the model display, jewel pilot light), and
+> brushed-aluminium rack units for the Post EQ and the IR cabinet loader. The tab
+> bar is centred in a top control row that also carries **Input Gain** at the left
+> end and **Room** / **Master** at the right end. The editor opens on the **Amp**
+> tab. Cabinet and reverb IR rows carry a **Ø** polarity toggle. Filenames, the
+> tuner and the EQ graph use dark LCD readouts for visibility on every chassis
+> colour. The Post EQ interaction model and the set of stable component names used
+> by the headless snapshot test were preserved.
 
 This document describes the visual language and interaction model for the **NAMberry** plugin editor: a grounded, playful, stompbox-inspired interface built around a clear signal flow. The editor must feel like a tiny pedalboard and amp stack, not a dense rack of controls.
 
@@ -31,7 +32,7 @@ This document describes the visual language and interaction model for the **NAMb
 - Every effect block reads like a physical pedal.
 - Controls sit on the top half of each pedal card.
 - The bottom half is a stomp switch area with a larger bypass toggle.
-- The signal chain is obvious from left to right: Pre FX → Amp → Post EQ → IR → Post FX.
+- The tab order follows the broad signal flow: Pre FX → Envelope/Phase → Boost → Amp → IR → Post EQ → Post FX.
 - The amp section is a single amp-style block with a grille, control caps, and simplified knob layout.
 - The UI is intentionally simple, readable, and fun without sacrificing usability.
 - The design is inspired by classic amp front panels: dark metal chassis, centered grille, bright white labels, and a clean horizontal control row.

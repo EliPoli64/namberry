@@ -1,5 +1,9 @@
 # NAMberry Modulation FX Implementation Plan
 
+> **Current implementation note:** Chorus and Flanger remain post-amp in
+> `PostEffects`. The Phaser moved to the pre-amp Envelope/Phase tab and is owned
+> by `NAMBerryProcessor`; the DSP described below is otherwise current.
+
 ## 1. Architectural Overview
 
 The modulation block is placed post-amp and post-IR loader (or before delay/reverb). To optimize CPU and simplify the UI, all three effects share a base modulation framework containing an LFO (Low-Frequency Oscillator), but differ in their underlying delay lines and filter topologies.
