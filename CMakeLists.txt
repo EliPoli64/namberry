@@ -91,6 +91,8 @@ target_sources(NAMBerry PRIVATE
     src/post_effects.cpp
     src/room_sim.cpp
     src/midi_control_map.cpp
+    src/wah_effects.cpp
+    src/clean_boost.cpp
 )
 
 target_include_directories(NAMBerry

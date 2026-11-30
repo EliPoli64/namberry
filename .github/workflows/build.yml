@@ -107,7 +107,7 @@ jobs:
       - name: Run UI snapshot
         run: |
           mkdir -p ui-snapshots
-          xvfb-run -a build/NAMBerryUiSnapshot_artefacts/Release/NAMBerryUiSnapshot ui-snapshots
+          xvfb-run -a -s "-screen 0 1280x800x24" build/NAMBerryUiSnapshot_artefacts/Release/NAMBerryUiSnapshot ui-snapshots
           ls -l ui-snapshots
 
       - name: Upload UI snapshots
