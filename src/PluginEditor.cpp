@@ -3733,7 +3733,9 @@ public:
                juce::String screenName,
                std::function<bool (const juce::File&)> loader,
                std::function<juce::File()> getRootDirectory,
-               std::function<juce::File()> getCurrentFile)
+               std::function<juce::File()> getCurrentFile,
+               juce::AudioProcessorValueTreeState* state = nullptr,
+               juce::String polarityParamId = {})
         : caption_ (std::move (caption)),
           loader_ (std::move (loader)),
           getRootDirectory_ (std::move (getRootDirectory)),
@@ -3744,6 +3746,18 @@ public:
         screen_ = std::make_unique<FileScreen> (caption_, "No IR loaded");
         screen_->setName (std::move (screenName));
         addAndMakeVisible (*screen_);
+
+        if (state != nullptr && polarityParamId.isNotEmpty())
+        {
+            polarityButton_ = std::make_unique<juce::TextButton> ("\xc3\x98");
+            polarityButton_->setName (polarityParamId);
+            polarityButton_->setClickingTogglesState (true);
+            polarityButton_->setTooltip ("Invert this IR's polarity");
+            addAndMakeVisible (*polarityButton_);
+            polarityAttachment_ = std::make_unique<
+                juce::AudioProcessorValueTreeState::ButtonAttachment> (
+                    *state, polarityParamId, *polarityButton_);
+        }
 
         addAndMakeVisible (loadButton_);
         loadButton_.setButtonText ("LOAD");
@@ -3811,6 +3825,12 @@ public:
     void resized() override
     {
         auto r = getLocalBounds().reduced (6);
+
+        if (polarityButton_ != nullptr)
+        {
+            polarityButton_->setBounds (r.removeFromLeft (34).withSizeKeepingCentre (30, 26));
+            r.removeFromLeft (4);
+        }
 
         // Keep the filename screen as wide as possible; the file controls sit
         // in a narrow strip so long IR names remain readable.
@@ -3881,6 +3901,8 @@ private:
     std::function<juce::File()> getRootDirectory_;
     std::function<juce::File()> getCurrentFile_;
     std::unique_ptr<FileScreen> screen_;
+    std::unique_ptr<juce::TextButton> polarityButton_;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> polarityAttachment_;
     juce::TextButton prevButton_, loadButton_, nextButton_;
     std::function<void()> onLoad_;
     bool dragOver_ = false;
@@ -4355,7 +4377,7 @@ void NAMBerryEditor::changeListenerCallback (juce::ChangeBroadcaster* source)
 void NAMBerryEditor::buildUi()
 {
     tabBar_.clearTabs();
-    tabPanels_.assign (5, {});
+    tabPanels_.assign (7, {});
     allPanels_.clear();
     nameUpdaters_.clear();
     tunerUpdater_ = {};
@@ -4521,15 +4543,18 @@ void NAMBerryEditor::buildUi()
 
     tabBar_.clearTabs();
     tabBar_.addTab ("Pre FX", juce::Colours::transparentBlack, -1);
+    tabBar_.addTab ("Envelope/Phase", juce::Colours::transparentBlack, -1);
+    tabBar_.addTab ("Boost", juce::Colours::transparentBlack, -1);
     tabBar_.addTab ("Amp", juce::Colours::transparentBlack, -1);
-    tabBar_.addTab ("Post EQ", juce::Colours::transparentBlack, -1);
     tabBar_.addTab ("IR", juce::Colours::transparentBlack, -1);
+    tabBar_.addTab ("Post EQ", juce::Colours::transparentBlack, -1);
     tabBar_.addTab ("Post FX", juce::Colours::transparentBlack, -1);
     tabBar_.setCurrentTabIndex (currentTabIndex_, false);
 
-    const char* tabNames[] = { "Pre FX", "Amp", "Post EQ", "IR", "Post FX" };
+    const char* tabNames[] = { "Pre FX", "Envelope/Phase", "Boost", "Amp",
+                               "IR", "Post EQ", "Post FX" };
 
-    for (int i = 0; i < tabBar_.getNumTabs() && i < 5; ++i)
+    for (int i = 0; i < tabBar_.getNumTabs() && i < 7; ++i)
         if (auto* button = tabBar_.getTabButton (i))
             button->setTooltip (juce::String (tabNames[i])
                                 + " — right-click to bypass this section");
@@ -4554,6 +4579,10 @@ void NAMBerryEditor::buildUi()
     const juce::Colour delayBody    (juce::Colour (0xffd9a441).darker (0.35f)), delayAccent    (0xffffcf5c);
     const juce::Colour reverbBody   (0xff2f5fbf), reverbAccent   (0xff74a7f2);
     const juce::Colour reverbIrBody (0xff1d8496), reverbIrAccent (0xff66d9e8);
+    const juce::Colour wahBody       (0xffd4a03c), wahAccent       (0xffffe082);
+    const juce::Colour autoWahBody   (0xff3ca0d4), autoWahAccent   (0xff82d4ff);
+    const juce::Colour envFilterBody (0xffa03cd4), envFilterAccent (0xffd482ff);
+    const juce::Colour boostBody     (0xff2e8f57), boostAccent     (0xff6ee39a);
 
     // 1. Pre FX -------------------------------------------------------------
     // The tuner sits permanently in the editor header, so the pedalboard keeps
@@ -4641,7 +4670,7 @@ void NAMBerryEditor::buildUi()
         comp->setFooter (makeFootswitch ("compBypass", compAccent, compBody), 92);
     }
 
-    if (auto* pedal = makePanel (0, "PEDAL", UnitStyle::Pedal, 3, 238,
+    if (auto* pedal = makePanel (2, "PEDAL", UnitStyle::Pedal, 3, 238,
                                  pedalBody, pedalAccent))
     {
         // Top row: tone stack. Bottom row: gain and output level. Compact cells
@@ -4656,7 +4685,7 @@ void NAMBerryEditor::buildUi()
         pedal->setFooter (makeFootswitch ("pedalBypass", pedalAccent, pedalBody), 92);
     }
 
-    if (auto* preEq = makePanel (0, "PRE-EQ", UnitStyle::Pedal, 3, 238,
+    if (auto* preEq = makePanel (2, "PRE-EQ", UnitStyle::Pedal, 3, 238,
                                  eqBody, eqAccent))
     {
         const char* bandNames[] = { "Low", "Mid", "High" };
@@ -4676,10 +4705,72 @@ void NAMBerryEditor::buildUi()
         preEq->setFooter (rawVolume, 82, FooterWithKnob::preferredWidth);
     }
 
-    // 2. Amp ----------------------------------------------------------------
+    // 2. Envelope/Phase tab (pre-amp modulation pedals) ----------------------
+    if (auto* wah = makePanel (1, "WAH", UnitStyle::Pedal, 2, 164,
+                               wahBody, wahAccent))
+    {
+        wah->addItem (makeControl ("wahPosition", "Position"));
+        wah->addItem (makeControl ("wahQ", "Q"));
+        wah->addItem (makeControl ("wahMix", "Mix"));
+        wah->setFooter (makeFootswitch ("wahBypass", wahAccent, wahBody), 92);
+    }
+
+    if (auto* autoWah = makePanel (1, "AUTO WAH", UnitStyle::Pedal, 3, 238,
+                                  autoWahBody, autoWahAccent))
+    {
+        autoWah->addItem (makeControl ("autoWahRate", "Rate"));
+        autoWah->addItem (makeControl ("autoWahDepth", "Depth"));
+        autoWah->addItem (makeControl ("autoWahFreq", "Freq"));
+        autoWah->addItem (makeControl ("autoWahQ", "Q"));
+        autoWah->addItem (makeControl ("autoWahMix", "Mix"));
+        autoWah->addItem (makeControl ("autoWahWave", "Sine", ParamControl::Kind::Toggle));
+        autoWah->setFooter (makeFootswitch ("autoWahBypass", autoWahAccent, autoWahBody), 92);
+    }
+
+    if (auto* envFilter = makePanel (1, "ENVELOPE FILTER", UnitStyle::Pedal, 3, 248,
+                                     envFilterBody, envFilterAccent))
+    {
+        envFilter->addItem (makeControl ("envFilterSensitivity", "Sensitivity"));
+        envFilter->addItem (makeControl ("envFilterDepth", "Depth"));
+        envFilter->addItem (makeControl ("envFilterFreq", "Freq"));
+        envFilter->addItem (makeControl ("envFilterQ", "Q"));
+        envFilter->addItem (makeControl ("envFilterAttack", "Attack"));
+        envFilter->addItem (makeControl ("envFilterRelease", "Release"));
+        envFilter->addItem (makeControl ("envFilterMode", "Up", ParamControl::Kind::Toggle));
+        envFilter->addItem (makeControl ("envFilterMix", "Mix"));
+        envFilter->setFooter (makeFootswitch ("envFilterBypass", envFilterAccent, envFilterBody), 92);
+    }
+
+    if (auto* phaser = makePanel (1, "PHASER", UnitStyle::Pedal, 2, 0,
+                                  phaserBody, phaserAccent))
+    {
+        phaser->addItem (makeControl ("phaserRate", "Rate"));
+        phaser->addItem (makeControl ("phaserDepth", "Depth"));
+        phaser->addItem (makeControl ("phaserFeedback", "Feedback"));
+
+        auto* stages = makeControl ("phaserStages", "Stages");
+        stages->setStepSize (4.0);
+        phaser->addItem (stages);
+
+        phaser->addItem (makeControl ("phaserMix", "Mix"));
+        phaser->setFooter (makeFootswitch ("phaserBypass", phaserAccent, phaserBody), 92);
+    }
+
+    // 3. Boost tab (pedal model, pre-EQ and clean gain) ----------------------
+    // PEDAL and PRE-EQ moved here from Pre FX; the global preFxBypass still
+    // gates them with the rest of the pre-amp chain.
+
+    if (auto* boost = makePanel (2, "CLEAN BOOST", UnitStyle::Pedal, 1, 120,
+                                boostBody, boostAccent))
+    {
+        boost->addItem (makeControl ("boostLevel", "Level"));
+        boost->setFooter (makeFootswitch ("boostBypass", boostAccent, boostBody), 92);
+    }
+
+    // 4. Amp ----------------------------------------------------------------
     // The body colour is the gold faceplate the knobs sit on, so lettering
     // turns dark automatically over the brushed gold.
-    if (auto* amp = makePanel (1, "AMP", UnitStyle::AmpHead, 8, 760,
+    if (auto* amp = makePanel (3, "AMP", UnitStyle::AmpHead, 8, 760,
                                faceplateGold, ampAccent))
     {
         auto addAmpControl = [&] (const juce::String& id, const juce::String& text,
@@ -4787,8 +4878,8 @@ void NAMBerryEditor::buildUi()
         amp->addRow (rawHeader, 136);
     }
 
-    // 3. Post EQ rack --------------------------------------------------------
-    if (auto* postEq = makePanel (2, "POST AMP EQ", UnitStyle::RackUnit, 1, 0,
+    // 5. Post EQ rack --------------------------------------------------------
+    if (auto* postEq = makePanel (5, "POST AMP EQ", UnitStyle::RackUnit, 1, 0,
                                   rackBody, rackAccent))
     {
         auto eq = std::make_unique<PostEqEditor> (
@@ -4802,8 +4893,8 @@ void NAMBerryEditor::buildUi()
         postEq->setPreferredHeight (0);
     }
 
-    // 4. IR rack -------------------------------------------------------------
-    if (auto* ir = makePanel (3, "IR CAB", UnitStyle::RackUnit, 1, 600,
+    // 6. IR rack -------------------------------------------------------------
+    if (auto* ir = makePanel (4, "IR CAB", UnitStyle::RackUnit, 1, 600,
                               rackBody, rackAccent))
     {
         auto* bypass = makeControl ("irBypass", "Bypass", ParamControl::Kind::Toggle, true);
@@ -4826,7 +4917,9 @@ void NAMBerryEditor::buildUi()
                     auto* loader = processor_.getIrLoader();
                     return loader != nullptr ? loader->getLoadedFile (slot)
                                              : juce::File();
-                });
+                },
+                &state,
+                "irInvert" + juce::String (slot));
             auto* rawRow = row.get();
 
             const auto picker = makePicker (
@@ -4865,8 +4958,8 @@ void NAMBerryEditor::buildUi()
         ir->setPreferredHeight (400);
     }
 
-    // 5. Post FX pedals ------------------------------------------------------
-    if (auto* chorus = makePanel (4, "CHORUS / VIBRATO", UnitStyle::Pedal, 2, 0,
+    // 7. Post FX pedals ------------------------------------------------------
+    if (auto* chorus = makePanel (6, "CHORUS / VIBRATO", UnitStyle::Pedal, 2, 0,
                                   chorusBody, chorusAccent))
     {
         chorus->addItem (makeControl ("chorusRate", "Rate"));
@@ -4878,7 +4971,7 @@ void NAMBerryEditor::buildUi()
         chorus->setFooter (makeFootswitch ("chorusBypass", chorusAccent, chorusBody), 92);
     }
 
-    if (auto* flanger = makePanel (4, "FLANGER", UnitStyle::Pedal, 2, 0,
+    if (auto* flanger = makePanel (6, "FLANGER", UnitStyle::Pedal, 2, 0,
                                    flangerBody, flangerAccent))
     {
         flanger->addItem (makeControl ("flangerRate", "Rate"));
@@ -4889,22 +4982,7 @@ void NAMBerryEditor::buildUi()
         flanger->setFooter (makeFootswitch ("flangerBypass", flangerAccent, flangerBody), 92);
     }
 
-    if (auto* phaser = makePanel (4, "PHASER", UnitStyle::Pedal, 2, 0,
-                                  phaserBody, phaserAccent))
-    {
-        phaser->addItem (makeControl ("phaserRate", "Rate"));
-        phaser->addItem (makeControl ("phaserDepth", "Depth"));
-        phaser->addItem (makeControl ("phaserFeedback", "Feedback"));
-
-        auto* stages = makeControl ("phaserStages", "Stages");
-        stages->setStepSize (4.0);
-        phaser->addItem (stages);
-
-        phaser->addItem (makeControl ("phaserMix", "Mix"));
-        phaser->setFooter (makeFootswitch ("phaserBypass", phaserAccent, phaserBody), 92);
-    }
-
-    if (auto* delay = makePanel (4, "DELAY", UnitStyle::Pedal, 2, 0,
+    if (auto* delay = makePanel (6, "DELAY", UnitStyle::Pedal, 2, 0,
                                  delayBody, delayAccent))
     {
         delay->addItem (makeControl ("delayMix", "Mix"));
@@ -4916,7 +4994,7 @@ void NAMBerryEditor::buildUi()
         delay->setFooter (makeFootswitch ("delayBypass", delayAccent, delayBody), 92);
     }
 
-    if (auto* reverb = makePanel (4, "REVERB", UnitStyle::Pedal, 2, 0,
+    if (auto* reverb = makePanel (6, "REVERB", UnitStyle::Pedal, 2, 0,
                                   reverbBody, reverbAccent))
     {
         reverb->addItem (makeControl ("reverbMix", "Mix"));
@@ -4928,7 +5006,7 @@ void NAMBerryEditor::buildUi()
     // Convolution reverb: two full stereo IRs in parallel, each with its own
     // Mix and tail Cutoff. The rows use the same file picker as the cabinet
     // loader, with a longer filename screen. Master mirrors the global level.
-    if (auto* reverbIr = makePanel (4, "REVERB IR", UnitStyle::Pedal, 3, 330,
+    if (auto* reverbIr = makePanel (6, "REVERB IR", UnitStyle::Pedal, 3, 330,
                                     reverbIrBody, reverbIrAccent))
     {
         reverbIr->setRowsFirst (true);
@@ -4951,7 +5029,9 @@ void NAMBerryEditor::buildUi()
                     auto* loader = processor_.getReverbIrLoader();
                     return loader != nullptr ? loader->getLoadedFile (slot)
                                              : juce::File();
-                });
+                },
+                &state,
+                slot == 0 ? "reverbIrLeftInvert" : "reverbIrRightInvert");
             auto* rawRow = row.get();
 
             const auto picker = makePicker (
@@ -5587,47 +5667,75 @@ void NAMBerryEditor::updateMidiBadges()
 
 void NAMBerryEditor::toggleTabBypass (int tabIndex)
 {
-    static const char* ids[] = {
-        "preFxBypass", "ampBypass", "postEqBypass", "irBypass", "postFxBypass"
-    };
+    // Each tab maps to one or more bypass parameters. The new tabs group
+    // several pedals, so right-clicking toggles the whole group: if every unit
+    // is bypassed the tab re-enables them all, otherwise it bypasses them all.
+    static const std::array<std::vector<const char*>, 7> ids {{
+        { "preFxBypass" },
+        { "wahBypass", "autoWahBypass", "envFilterBypass", "phaserBypass" },
+        { "pedalBypass", "preEqBypass", "boostBypass" },
+        { "ampBypass" },
+        { "irBypass" },
+        { "postEqBypass" },
+        { "postFxBypass" }
+    }};
 
-    if (tabIndex < 0 || tabIndex >= 5)
+    if (tabIndex < 0 || tabIndex >= (int) ids.size())
         return;
 
     auto& state = processor_.getValueTreeState();
+    bool allBypassed = true;
 
-    if (auto* parameter = state.getParameter (ids[tabIndex]))
+    for (const auto* id : ids[(size_t) tabIndex])
     {
-        const bool bypassed = parameter->getValue() > 0.5f;
-        parameter->setValueNotifyingHost (bypassed ? 0.0f : 1.0f);
+        if (auto* value = state.getRawParameterValue (id))
+            allBypassed = allBypassed && value->load() > 0.5f;
     }
+
+    const float newValue = allBypassed ? 0.0f : 1.0f;
+
+    for (const auto* id : ids[(size_t) tabIndex])
+        if (auto* parameter = state.getParameter (id))
+            parameter->setValueNotifyingHost (newValue);
 
     updateTabVisuals();
 }
 
 void NAMBerryEditor::updateTabVisuals()
 {
-    static const char* ids[] = {
-        "preFxBypass", "ampBypass", "postEqBypass", "irBypass", "postFxBypass"
-    };
+    static const std::array<std::vector<const char*>, 7> ids {{
+        { "preFxBypass" },
+        { "wahBypass", "autoWahBypass", "envFilterBypass", "phaserBypass" },
+        { "pedalBypass", "preEqBypass", "boostBypass" },
+        { "ampBypass" },
+        { "irBypass" },
+        { "postEqBypass" },
+        { "postFxBypass" }
+    }};
 
     auto& state = processor_.getValueTreeState();
 
-    for (int i = 0; i < tabBar_.getNumTabs() && i < 5; ++i)
+    for (int i = 0; i < tabBar_.getNumTabs() && i < (int) ids.size(); ++i)
     {
         auto* button = tabBar_.getTabButton (i);
-        auto* value = state.getRawParameterValue (ids[i]);
 
-        if (button == nullptr || value == nullptr)
+        if (button == nullptr)
             continue;
 
-        const bool bypassed = value->load() > 0.5f;
+        bool allBypassed = true;
+
+        for (const auto* id : ids[(size_t) i])
+        {
+            if (auto* value = state.getRawParameterValue (id))
+                allBypassed = allBypassed && value->load() > 0.5f;
+        }
+
         const bool wasBypassed = static_cast<bool> (
             button->getProperties().getWithDefault ("bypassed", false));
 
-        if (bypassed != wasBypassed)
+        if (allBypassed != wasBypassed)
         {
-            button->getProperties().set ("bypassed", bypassed);
+            button->getProperties().set ("bypassed", allBypassed);
             button->repaint();
         }
     }

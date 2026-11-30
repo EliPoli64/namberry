@@ -57,6 +57,9 @@ public:
     void setBypass (bool bypassed);
     bool isBypassed() const { return bypass_; }
 
+    void setSlotInvert (int slot, bool invert);
+    bool isSlotInverted (int slot) const;
+
     bool isLoaded (int slot) const;
     juce::String getLoadedFileName (int slot) const;
     juce::File getLoadedFile (int slot) const;
@@ -67,9 +70,11 @@ private:
         juce::dsp::Convolution convolution;
         juce::AudioBuffer<float> wet;
         juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> mixGain;
+        juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> invertGain;
         juce::File irFile;
         float mix = 0.25f;
         bool loaded = false;
+        bool invert = false;
     };
 
     bool reloadWithCutoff (int slot, const juce::File& file, float seconds);

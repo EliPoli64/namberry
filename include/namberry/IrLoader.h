@@ -28,6 +28,11 @@ public:
     void setBlend (float blend);
     float getBlend() const { return blend_; }
 
+    /// Invert the polarity of one IR slot. The change is smoothed over the
+    /// next few milliseconds to avoid clicks.
+    void setSlotInvert (int slot, bool invert);
+    bool isSlotInverted (int slot) const;
+
     void setBypass (bool bypassed) { bypass_ = bypassed; }
     bool isBypassed() const { return bypass_; }
 
@@ -42,6 +47,9 @@ private:
 
     juce::AudioBuffer<float> dry_;
     std::array<juce::AudioBuffer<float>, kNumSlots> wet_;
+
+    std::array<bool, kNumSlots> invert_ {};
+    std::array<juce::SmoothedValue<float>, kNumSlots> invertSmoothed_;
 
     float blend_ = 0.0f;
     double sampleRate_ = 44100.0;

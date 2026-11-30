@@ -25,6 +25,10 @@ void IrLoader::prepare (const juce::dsp::ProcessSpec& spec)
 
         wet_[static_cast<size_t>(s)].setSize (numChannels_, maxBlockSize_);
         wet_[static_cast<size_t>(s)].clear();
+
+        invertSmoothed_[static_cast<size_t>(s)].reset (spec.sampleRate, 0.02);
+        invertSmoothed_[static_cast<size_t>(s)].setCurrentAndTargetValue (
+            invert_[static_cast<size_t>(s)] ? -1.0f : 1.0f);
     }
 
     dry_.setSize (numChannels_, maxBlockSize_);
@@ -40,6 +44,9 @@ void IrLoader::reset()
 
     for (auto& w : wet_)
         w.clear();
+
+    for (size_t s = 0; s < kNumSlots; ++s)
+        invertSmoothed_[s].setCurrentAndTargetValue (invert_[s] ? -1.0f : 1.0f);
 }
 
 bool IrLoader::loadIr (int slot, const juce::File& irFile)
@@ -64,6 +71,21 @@ bool IrLoader::loadIr (int slot, const juce::File& irFile)
 void IrLoader::setBlend (float blend)
 {
     blend_ = juce::jlimit (0.0f, 1.0f, blend);
+}
+
+void IrLoader::setSlotInvert (int slot, bool invert)
+{
+    if (slot < 0 || slot >= kNumSlots)
+        return;
+
+    const auto s = static_cast<size_t> (slot);
+    invert_[s] = invert;
+    invertSmoothed_[s].setTargetValue (invert ? -1.0f : 1.0f);
+}
+
+bool IrLoader::isSlotInverted (int slot) const
+{
+    return (slot >= 0 && slot < kNumSlots) && invert_[static_cast<size_t> (slot)];
 }
 
 void IrLoader::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& /*midi*/)
@@ -135,8 +157,25 @@ void IrLoader::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&
         juce::dsp::ProcessContextReplacing<float> ctx (block);
         convolutions_[static_cast<size_t>(s)].process (ctx);
 
+        // Advance the polarity smoother once per sample so both channels get
+        // the same gain, then sum the slot into the output.
+        std::array<float*, 2> dst {};
+        std::array<const float*, 2> src {};
+
         for (int ch = 0; ch < numChannels; ++ch)
-            buffer.addFrom (ch, 0, wet.getReadPointer (ch), numSamples, gain);
+        {
+            dst[static_cast<size_t> (ch)] = buffer.getWritePointer (ch);
+            src[static_cast<size_t> (ch)] = wet.getReadPointer (ch);
+        }
+
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float invert = invertSmoothed_[static_cast<size_t> (s)].getNextValue();
+
+            for (int ch = 0; ch < numChannels; ++ch)
+                dst[static_cast<size_t> (ch)][i] += src[static_cast<size_t> (ch)][i]
+                                                   * gain * invert;
+        }
     }
 }
 

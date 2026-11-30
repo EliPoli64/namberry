@@ -73,6 +73,9 @@ void ReverbIrLoader::prepare (const juce::dsp::ProcessSpec& spec)
         // A short ramp keeps automation clean without smearing the IR attack.
         slot.mixGain.reset (smoothingSteps);
         slot.mixGain.setCurrentAndTargetValue (slot.mix * levelGain_.load());
+
+        slot.invertGain.reset (smoothingSteps);
+        slot.invertGain.setCurrentAndTargetValue (slot.invert ? -1.0f : 1.0f);
     }
 
     dryGain_.reset (smoothingSteps);
@@ -89,6 +92,7 @@ void ReverbIrLoader::reset()
         slot.convolution.reset();
         slot.wet.clear();
         slot.mixGain.setCurrentAndTargetValue (slot.mix * levelGain_.load());
+        slot.invertGain.setCurrentAndTargetValue (slot.invert ? -1.0f : 1.0f);
     }
 
     dryGain_.setCurrentAndTargetValue (
@@ -226,6 +230,22 @@ void ReverbIrLoader::setBypass (bool bypassed)
     bypass_ = bypassed;
 }
 
+void ReverbIrLoader::setSlotInvert (int slotIndex, bool invert)
+{
+    if (slotIndex < 0 || slotIndex >= kNumSlots)
+        return;
+
+    auto& slot = slots_[(size_t) slotIndex];
+    slot.invert = invert;
+    slot.invertGain.setTargetValue (invert ? -1.0f : 1.0f);
+}
+
+bool ReverbIrLoader::isSlotInverted (int slotIndex) const
+{
+    return slotIndex >= 0 && slotIndex < kNumSlots
+        && slots_[(size_t) slotIndex].invert;
+}
+
 void ReverbIrLoader::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& /*midi*/)
 {
     if (bypass_)
@@ -287,10 +307,11 @@ void ReverbIrLoader::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
             for (int i = 0; i < count; ++i)
             {
                 const float wetGain = slot.mixGain.getNextValue();
+                const float invert = slot.invertGain.getNextValue();
 
                 for (int ch = 0; ch < numChannels; ++ch)
                     buffer.addSample (ch, offset + i,
-                                      slot.wet.getSample (ch, i) * wetGain);
+                                      slot.wet.getSample (ch, i) * wetGain * invert);
             }
         }
     }

@@ -16,7 +16,6 @@ void PostEffects::prepare (const juce::dsp::ProcessSpec& spec)
 
     chorus_.prepare (spec);
     flanger_.prepare (spec);
-    phaser_.prepare (spec);
 
     delayLine_.setMaximumDelayInSamples (static_cast<int> (maxDelaySamples_));
     delayLine_.prepare (spec);
@@ -42,7 +41,6 @@ void PostEffects::reset()
 {
     chorus_.reset();
     flanger_.reset();
-    phaser_.reset();
     delayLine_.reset();
     delayToneFilter_.reset();
     delayToneSmoothed_.setCurrentAndTargetValue (delayTone_);
@@ -63,12 +61,6 @@ void PostEffects::setFlangerRate (float value)     { flanger_.setRate (juce::jli
 void PostEffects::setFlangerDepth (float value)    { flanger_.setDepthPercent (value); }
 void PostEffects::setFlangerManual (float value)   { flanger_.setBaseDelayMs (value); }
 void PostEffects::setFlangerFeedback (float value) { flanger_.setFeedbackPercent (juce::jlimit (-95.0f, 95.0f, value)); }
-
-void PostEffects::setPhaserMix (float value)      { phaser_.setMixPercent (value); }
-void PostEffects::setPhaserRate (float value)     { phaser_.setRate (juce::jlimit (0.05f, 8.0f, value)); }
-void PostEffects::setPhaserDepth (float value)    { phaser_.setDepthPercent (value); }
-void PostEffects::setPhaserFeedback (float value) { phaser_.setFeedbackPercent (value); }
-void PostEffects::setPhaserStages (int stages)    { phaser_.setStages (stages); }
 
 void PostEffects::setDelayMix (float value)      { delayMix_ = clamp01 (value); }
 void PostEffects::setDelayTimeMs (float value)   { delayTimeMs_ = juce::jlimit (10.0f, 2000.0f, value); }
@@ -141,9 +133,6 @@ void PostEffects::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
 
     if (! flangerBypass_)
         flanger_.processBlock (buffer);
-
-    if (! phaserBypass_)
-        phaser_.processBlock (buffer);
 
     // Feedback delay. Ping-pong folds the input to mono and bounces the echo
     // between left and right; mono mode keeps a single centred repeat. Tone

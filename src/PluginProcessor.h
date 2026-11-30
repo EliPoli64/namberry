@@ -22,6 +22,8 @@
 #include "namberry/PostEffects.h"
 #include "namberry/RoomSim.h"
 #include "namberry/MidiControlMap.h"
+#include "namberry/WahEffects.h"
+#include "namberry/CleanBoost.h"
 
 namespace namberry {
 
@@ -128,6 +130,14 @@ private:
     std::unique_ptr<PostEffects> postEffects_;
     std::unique_ptr<RoomSim> room_;
 
+    // Wah/envelope/phaser/boost stages added for the new Envelope/Phase and
+    // Boost tabs. The phaser moved out of PostEffects into the pre-amp chain.
+    std::unique_ptr<ManualWah> manualWah_;
+    std::unique_ptr<AutoWah> autoWah_;
+    std::unique_ptr<EnvelopeFilter> envFilter_;
+    std::unique_ptr<Phaser> phaser_;
+    std::unique_ptr<CleanBoost> cleanBoost_;
+
     //==============================================================================
     // Acoustic-sim auto-off bookkeeping. The edge detector runs on the audio
     // thread; the actual parameter flips happen in handleAsyncUpdate() on the
@@ -136,7 +146,7 @@ private:
 
     std::atomic<bool> acousticSimEngaged_ { false };
     bool acousticSimEqSynced_ = false;
-    std::array<std::optional<float>, 5> acousticSimSavedEq_;
+    std::array<std::optional<float>, 6> acousticSimSavedEq_;
 
     //==============================================================================
     juce::AudioProcessorValueTreeState apvts_;
@@ -183,12 +193,6 @@ private:
         std::atomic<float>* flangerDepth = nullptr;
         std::atomic<float>* flangerManual = nullptr;
         std::atomic<float>* flangerFeedback = nullptr;
-        std::atomic<float>* phaserBypass = nullptr;
-        std::atomic<float>* phaserMix = nullptr;
-        std::atomic<float>* phaserRate = nullptr;
-        std::atomic<float>* phaserDepth = nullptr;
-        std::atomic<float>* phaserFeedback = nullptr;
-        std::atomic<float>* phaserStages = nullptr;
         std::atomic<float>* roomAmount = nullptr;
         std::atomic<float>* delayBypass = nullptr;
         std::atomic<float>* delayMix = nullptr;
@@ -210,6 +214,56 @@ private:
     };
 
     CachedPostFxParams postFxParams_;
+
+    // Wah / auto-wah / envelope filter / phaser parameters. The phaser moved
+    // out of PostEffects, so its parameters are cached here instead.
+    struct CachedWahParams
+    {
+        std::atomic<float>* wahBypass = nullptr;
+        std::atomic<float>* wahPosition = nullptr;
+        std::atomic<float>* wahQ = nullptr;
+        std::atomic<float>* wahMix = nullptr;
+
+        std::atomic<float>* autoWahBypass = nullptr;
+        std::atomic<float>* autoWahRate = nullptr;
+        std::atomic<float>* autoWahDepth = nullptr;
+        std::atomic<float>* autoWahFreq = nullptr;
+        std::atomic<float>* autoWahQ = nullptr;
+        std::atomic<float>* autoWahMix = nullptr;
+        std::atomic<float>* autoWahWave = nullptr;
+
+        std::atomic<float>* envFilterBypass = nullptr;
+        std::atomic<float>* envFilterSensitivity = nullptr;
+        std::atomic<float>* envFilterDepth = nullptr;
+        std::atomic<float>* envFilterFreq = nullptr;
+        std::atomic<float>* envFilterQ = nullptr;
+        std::atomic<float>* envFilterAttack = nullptr;
+        std::atomic<float>* envFilterRelease = nullptr;
+        std::atomic<float>* envFilterMode = nullptr;
+        std::atomic<float>* envFilterMix = nullptr;
+
+        std::atomic<float>* phaserBypass = nullptr;
+        std::atomic<float>* phaserRate = nullptr;
+        std::atomic<float>* phaserDepth = nullptr;
+        std::atomic<float>* phaserFeedback = nullptr;
+        std::atomic<float>* phaserStages = nullptr;
+        std::atomic<float>* phaserMix = nullptr;
+    };
+
+    CachedWahParams wahParams_;
+
+    // Clean boost and IR polarity toggles.
+    struct CachedBoostParams
+    {
+        std::atomic<float>* boostBypass = nullptr;
+        std::atomic<float>* boostLevel = nullptr;
+        std::atomic<float>* irInvert0 = nullptr;
+        std::atomic<float>* irInvert1 = nullptr;
+        std::atomic<float>* reverbIrLeftInvert = nullptr;
+        std::atomic<float>* reverbIrRightInvert = nullptr;
+    };
+
+    CachedBoostParams boostParams_;
 
     // Cached so processBlock can skip the spectrum tap in performance mode
     // without constructing a parameter-ID string.

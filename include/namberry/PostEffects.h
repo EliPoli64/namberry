@@ -8,11 +8,8 @@
 
 namespace namberry {
 
-/// Post-amp effects: Chorus, Flanger, Phaser, Delay and Reverb.
-///
-/// Chorus is a three-voice ensemble; Flanger and Phaser share the custom LFO
-/// framework. Delay and Reverb use JUCE DSP. The Room stage lives after this
-/// class.
+/// Post-amp effects: Chorus, Flanger, Delay and Reverb. The Phaser has moved
+/// to the Envelope/Phase tab and is now owned by the processor.
 class PostEffects
 {
 public:
@@ -29,7 +26,6 @@ public:
         {
             chorus_.reset();
             flanger_.reset();
-            phaser_.reset();
             delayLine_.reset();
         }
 
@@ -65,19 +61,6 @@ public:
         flangerBypass_ = value;
     }
 
-    void setPhaserMix (float value);
-    void setPhaserRate (float value);
-    void setPhaserDepth (float value);
-    void setPhaserFeedback (float value);
-    void setPhaserStages (int stages);
-    void setPhaserBypass (bool value)
-    {
-        if (value && ! phaserBypass_)
-            phaser_.reset();
-
-        phaserBypass_ = value;
-    }
-
     void setDelayMix (float value);
     void setDelayTimeMs (float value);
     void setDelayFeedback (float value);
@@ -109,7 +92,6 @@ private:
 
     bool chorusBypass_ = true;
     bool flangerBypass_ = true;
-    bool phaserBypass_ = true;
 
     bool delayBypass_ = true;
     bool delayPingPong_ = true;
@@ -126,7 +108,6 @@ private:
 
     ChorusEnsemble chorus_;
     ModulatedDelay flanger_ { 10.0f, ModulationLfo::Waveform::triangle, 0.0f, 2.0f };
-    Phaser phaser_;
     juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> delayLine_;
     juce::dsp::FirstOrderTPTFilter<float> delayToneFilter_;
     juce::dsp::Reverb reverb_;

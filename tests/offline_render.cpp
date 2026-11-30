@@ -861,7 +861,7 @@ int runReverbDryTest()
     fx.setBypass (false);
     fx.setChorusBypass (true);
     fx.setFlangerBypass (true);
-    fx.setPhaserBypass (true);
+
     fx.setDelayBypass (true);
     fx.setReverbBypass (false);
 
@@ -1131,7 +1131,7 @@ int runDelayFeedbackTest()
         fx.setBypass (false);
         fx.setChorusBypass (true);
         fx.setFlangerBypass (true);
-        fx.setPhaserBypass (true);
+
             fx.setReverbBypass (true);
         fx.setDelayBypass (false);
         fx.setDelayMix (1.0f);
@@ -1191,7 +1191,7 @@ int runDelayCharacterTest()
         fx.setBypass (false);
         fx.setChorusBypass (true);
         fx.setFlangerBypass (true);
-        fx.setPhaserBypass (true);
+
         fx.setReverbBypass (true);
         fx.setDelayBypass (false);
         fx.setDelayMix (1.0f);
@@ -1325,7 +1325,7 @@ int runDelayPingPongTest()
         fx.setBypass (false);
         fx.setChorusBypass (true);
         fx.setFlangerBypass (true);
-        fx.setPhaserBypass (true);
+
         fx.setReverbBypass (true);
         fx.setDelayBypass (false);
         fx.setDelayMix (1.0f);
@@ -1836,7 +1836,7 @@ int runChorusEnsembleTest()
         fx.setBypass (false);
         fx.setChorusBypass (false);
         fx.setFlangerBypass (true);
-        fx.setPhaserBypass (true);
+
         fx.setDelayBypass (true);
         fx.setReverbBypass (true);
         fx.setChorusRate (0.8f);
@@ -1926,7 +1926,7 @@ int runChorusEnsembleTest()
         fx.setBypass (false);
         fx.setChorusBypass (false);
         fx.setFlangerBypass (true);
-        fx.setPhaserBypass (true);
+
         fx.setDelayBypass (true);
         fx.setReverbBypass (true);
         fx.setChorusRate (0.8f);
@@ -2065,7 +2065,7 @@ int runModulationTest()
     {
         fx.setChorusBypass (true);
         fx.setFlangerBypass (true);
-        fx.setPhaserBypass (true);
+
             fx.setDelayBypass (true);
         fx.setReverbBypass (true);
     };
@@ -2090,20 +2090,52 @@ int runModulationTest()
     const auto flanger = render (8);
 
     bypassAll();
-    fx.setPhaserBypass (false);
-    fx.setPhaserRate (0.5f);
-    fx.setPhaserDepth (70.0f);
-    fx.setPhaserFeedback (30.0f);
-    fx.setPhaserMix (50.0f);
 
-    std::pair<bool, float> phaser { true, 0.0f };
+    // Phaser was moved out of PostEffects into the pre-amp chain; test it as a
+    // standalone unit so the modulation suite still covers it.
+    namberry::Phaser phaser;
+    phaser.prepare (spec);
+    phaser.setBypass (false);
+    phaser.setRate (0.5f);
+    phaser.setDepthPercent (70.0f);
+    phaser.setFeedbackPercent (30.0f);
+    phaser.setMixPercent (50.0f);
+
+    std::pair<bool, float> phaserResult { true, 0.0f };
 
     for (const int stages : { 4, 8, 12 })
     {
-        fx.setPhaserStages (stages);
-        const auto result = render (4);
-        phaser.first = phaser.first && result.first;
-        phaser.second = juce::jmax (phaser.second, result.second);
+        phaser.reset();
+        phaser.setStages (stages);
+
+        float peak = 0.0f;
+        bool finite = true;
+
+        for (int block = 0; block < 4; ++block)
+        {
+            for (int i = 0; i < blockSize; ++i, ++sampleIndex)
+            {
+                const float input = 0.25f * static_cast<float> (
+                    std::sin (2.0 * juce::MathConstants<double>::pi * 220.0
+                              * sampleIndex / sampleRate));
+
+                buffer.setSample (0, i, input);
+                buffer.setSample (1, i, input);
+            }
+
+            phaser.processBlock (buffer);
+
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < blockSize; ++i)
+                {
+                    const float x = buffer.getSample (ch, i);
+                    finite = finite && std::isfinite (x);
+                    peak = juce::jmax (peak, std::abs (x));
+                }
+        }
+
+        phaserResult.first = phaserResult.first && finite;
+        phaserResult.second = juce::jmax (phaserResult.second, peak);
     }
 
     bypassAll();
@@ -2116,12 +2148,12 @@ int runModulationTest()
 
     const bool passed = chorus.first && chorus.second > 1.0e-4f
                      && flanger.first && flanger.second > 1.0e-4f
-                     && phaser.first && phaser.second > 1.0e-4f
+                     && phaserResult.first && phaserResult.second > 1.0e-4f
                      && bypassOk;
 
     std::cout << "modulation chorus=" << chorus.second
               << " flanger=" << flanger.second
-              << " phaser=" << phaser.second
+              << " phaser=" << phaserResult.second
               << " " << (passed ? "PASS" : "FAIL") << "\n";
 
     return passed ? 0 : 2;
@@ -2189,7 +2221,16 @@ int runFxStateMigrationTest()
 
     for (const auto* id : { "chorusFeedback", "chorusDelay", "flangerManual",
                             "phaserFeedback", "phaserStages", "chorusStereo",
-                            "delayTone", "delayFuzz" })
+                            "delayTone", "delayFuzz",
+                            "wahBypass", "wahPosition", "wahQ", "wahMix",
+                            "autoWahBypass", "autoWahRate", "autoWahDepth",
+                            "autoWahFreq", "autoWahQ", "autoWahMix", "autoWahWave",
+                            "envFilterBypass", "envFilterSensitivity",
+                            "envFilterDepth", "envFilterFreq", "envFilterQ",
+                            "envFilterAttack", "envFilterRelease", "envFilterMode",
+                            "envFilterMix", "boostBypass", "boostLevel",
+                            "irInvert0", "irInvert1", "reverbIrLeftInvert",
+                            "reverbIrRightInvert" })
         removeFromState (state, id);
 
     loadState (state);
@@ -2210,6 +2251,17 @@ int runFxStateMigrationTest()
     const float delayTone = params.getRawParameterValue ("delayTone")->load();
     const float delayFuzz = params.getRawParameterValue ("delayFuzz")->load();
     const float roomAmount = params.getRawParameterValue ("roomAmount")->load();
+    const float wahBypass = params.getRawParameterValue ("wahBypass")->load();
+    const float wahPosition = params.getRawParameterValue ("wahPosition")->load();
+    const float autoWahBypass = params.getRawParameterValue ("autoWahBypass")->load();
+    const float envFilterBypass = params.getRawParameterValue ("envFilterBypass")->load();
+    const float boostBypass = params.getRawParameterValue ("boostBypass")->load();
+    const float boostLevel = params.getRawParameterValue ("boostLevel")->load();
+    const float irInvert0 = params.getRawParameterValue ("irInvert0")->load();
+    const float reverbIrLeftInvert =
+        params.getRawParameterValue ("reverbIrLeftInvert")->load();
+    const int fxVersion = static_cast<int> (
+        params.copyState().getProperty ("fxVersion", 0));
 
     auto migratedState = params.copyState();
     const bool oldRoomsRemoved =
@@ -2234,6 +2286,15 @@ int runFxStateMigrationTest()
                && std::abs (delayTone) < 0.01f
                && std::abs (delayFuzz) < 0.01f
                && std::abs (roomAmount - 0.0f) < 0.01f
+               && wahBypass > 0.5f
+               && std::abs (wahPosition - 50.0f) < 0.01f
+               && autoWahBypass > 0.5f
+               && envFilterBypass > 0.5f
+               && boostBypass < 0.5f
+               && std::abs (boostLevel) < 0.01f
+               && irInvert0 < 0.5f
+               && reverbIrLeftInvert < 0.5f
+               && fxVersion == 15
                && oldRoomsRemoved;
 
     // Without a legacy bypass, the old room mix maps straight to Room.
@@ -2288,6 +2349,10 @@ int runFxStateMigrationTest()
               << " pingPong=" << (delayPingPong > 0.5f ? "yes" : "no")
               << " delayTone=" << delayTone << "/" << delayFuzz
               << " roomAmount=" << roomAmount
+              << " wah=" << wahBypass << "/" << wahPosition
+              << " boost=" << boostBypass << "/" << boostLevel
+              << " irInvert=" << irInvert0 << "/" << reverbIrLeftInvert
+              << " v=" << fxVersion
               << " plain=" << plainRoomAmount
               << " v7=" << v7RoomAmount
               << " oldRoomsRemoved=" << (oldRoomsRemoved ? "yes" : "no")
@@ -2620,7 +2685,7 @@ int runReverbIrStateTest()
                      && std::abs (migratedLeftCutoff - 3.0f) < 1.0e-4f
                      && std::abs (migratedRightCutoff - 3.0f) < 1.0e-4f
                      && std::abs (migratedLevel) < 1.0e-4f
-                     && version == 14
+                     && version == 15
                      && legacyRemoved
                      && keptBypass < 0.5f
                      && std::abs (keptLeft - 0.3f) < 1.0e-4f
@@ -4080,6 +4145,157 @@ int runMidiTest()
     return passed ? 0 : 2;
 }
 
+int runWahBoostTest()
+{
+    constexpr double sampleRate = 48000.0;
+    constexpr int blockSize = 512;
+    constexpr int blocks = 12;
+
+    juce::dsp::ProcessSpec spec;
+    spec.sampleRate = sampleRate;
+    spec.maximumBlockSize = blockSize;
+    spec.numChannels = 2;
+
+    auto render = [&] (auto& module, float frequency, float amplitude = 0.25f)
+    {
+        juce::AudioBuffer<float> buffer (2, blockSize);
+        double phase = 0.0;
+        double sum = 0.0;
+        int count = 0;
+        bool finite = true;
+
+        for (int block = 0; block < blocks; ++block)
+        {
+            for (int i = 0; i < blockSize; ++i)
+            {
+                const float s = amplitude * static_cast<float> (std::sin (phase));
+                phase += 2.0 * juce::MathConstants<double>::pi * frequency / sampleRate;
+                buffer.setSample (0, i, s);
+                buffer.setSample (1, i, s);
+            }
+
+            module.processBlock (buffer);
+
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < blockSize; ++i)
+                {
+                    const float x = buffer.getSample (ch, i);
+                    finite = finite && std::isfinite (x);
+                    sum += static_cast<double> (x) * x;
+                    ++count;
+                }
+        }
+
+        return std::pair<bool, float> {
+            finite, count > 0 ? static_cast<float> (std::sqrt (sum / count)) : 0.0f };
+    };
+
+    // Manual wah: a low rocker position should cut a 400 Hz tone much more than
+    // a high position.
+    namberry::ManualWah wah;
+    wah.prepare (spec);
+    wah.setBypass (false);
+    wah.setQ (6.0f);
+    wah.setMix (100.0f);
+
+    wah.setPosition (0.0f);
+    wah.reset();
+    const auto wahLow = render (wah, 400.0f);
+
+    wah.setPosition (100.0f);
+    wah.reset();
+    const auto wahHigh = render (wah, 400.0f);
+
+    const bool wahOk = wahLow.first && wahHigh.first
+                    && wahHigh.second > wahLow.second * 1.5f;
+
+    // Auto-wah: the LFO sweep must keep the output finite and audible.
+    namberry::AutoWah autoWah;
+    autoWah.prepare (spec);
+    autoWah.setBypass (false);
+    autoWah.setRate (5.0f);
+    autoWah.setDepth (100.0f);
+    autoWah.setFreq (700.0f);
+    autoWah.setQ (6.0f);
+    autoWah.setMix (100.0f);
+    autoWah.setWaveformSine (false);
+    const auto autoWahResult = render (autoWah, 700.0f);
+    const bool autoWahOk = autoWahResult.first && autoWahResult.second > 1.0e-4f;
+
+    // Envelope filter: a louder input should push the cutoff further.
+    namberry::EnvelopeFilter envFilter;
+    envFilter.prepare (spec);
+    envFilter.setBypass (false);
+    envFilter.setSensitivity (100.0f);
+    envFilter.setDepth (100.0f);
+    envFilter.setFreq (200.0f);
+    envFilter.setQ (6.0f);
+    envFilter.setAttackMs (5.0f);
+    envFilter.setReleaseMs (100.0f);
+    envFilter.setUpMode (true);
+    envFilter.setMix (100.0f);
+    const auto envResult = render (envFilter, 300.0f);
+    const bool envOk = envResult.first && envResult.second > 1.0e-4f;
+
+    // Clean boost: +6 dB should roughly double the level, and bypass restores
+    // the input exactly.
+    namberry::CleanBoost boost;
+    boost.prepare (spec);
+    boost.setLevelDb (6.0f);
+    boost.setBypass (false);
+    const auto boosted = render (boost, 220.0f);
+
+    boost.setBypass (true);
+    const auto bypassed = render (boost, 220.0f);
+
+    const bool boostOk = boosted.first && bypassed.first
+                      && boosted.second > bypassed.second * 1.8f;
+
+    // IR polarity: flipping the slot must invert the convolution output.
+    const auto irFile = writeTestReverbIr (sampleRate, 0, "namberry-polarity-ir.wav");
+
+    auto renderIr = [&] (bool invert)
+    {
+        namberry::IrLoader loader;
+        loader.prepare (spec);
+        loader.loadIr (0, irFile);
+        loader.prepare (spec);
+        loader.setBlend (0.0f);
+        loader.setSlotInvert (0, invert);
+        loader.reset();
+
+        juce::AudioBuffer<float> buffer (2, 256);
+        buffer.clear();
+        buffer.setSample (0, 0, 1.0f);
+        buffer.setSample (1, 0, 1.0f);
+
+        juce::MidiBuffer midi;
+        loader.processBlock (buffer, midi);
+        return buffer;
+    };
+
+    const auto normal = renderIr (false);
+    const auto inverted = renderIr (true);
+
+    double dot = 0.0;
+    for (int i = 0; i < normal.getNumSamples(); ++i)
+        dot += static_cast<double> (normal.getSample (0, i))
+             * inverted.getSample (0, i);
+
+    const bool invertOk = dot < 0.0;
+
+    const bool passed = wahOk && autoWahOk && envOk && boostOk && invertOk;
+
+    std::cout << "wah low=" << wahLow.second << " high=" << wahHigh.second
+              << " autoWah=" << autoWahResult.second
+              << " env=" << envResult.second
+              << " boost=" << boosted.second << "/" << bypassed.second
+              << " irDot=" << dot
+              << " " << (passed ? "PASS" : "FAIL") << "\n";
+
+    return passed ? 0 : 2;
+}
+
 } // namespace
 
 int main (int argc, char** argv)
@@ -4114,6 +4330,9 @@ int main (int argc, char** argv)
 
     if (argc > 1 && juce::String (argv[1]) == "--modulation")
         return runModulationTest();
+
+    if (argc > 1 && juce::String (argv[1]) == "--wah-boost")
+        return runWahBoostTest();
 
     if (argc > 1 && juce::String (argv[1]) == "--fx-state")
         return runFxStateMigrationTest();

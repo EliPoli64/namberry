@@ -331,6 +331,77 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
         juce::NormalisableRange<float>(0.0f, 50.0f, 1.0f), 50.0f,
         juce::AudioParameterFloatAttributes().withLabel ("%")));
 
+    // ---- Envelope/Phase tab: Wah, Auto-Wah, Envelope Filter ----
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        "wahBypass", "Wah Bypass", true));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "wahPosition", "Wah Position",
+        juce::NormalisableRange<float>(0.0f, 100.0f, 1.0f), 50.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("%")));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "wahQ", "Wah Q",
+        juce::NormalisableRange<float>(0.5f, 10.0f, 0.01f), 2.5f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "wahMix", "Wah Mix",
+        juce::NormalisableRange<float>(0.0f, 100.0f, 1.0f), 100.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("%")));
+
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        "autoWahBypass", "Auto Wah Bypass", true));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "autoWahRate", "Auto Wah Rate",
+        juce::NormalisableRange<float>(0.05f, 8.0f, 0.01f), 0.5f,
+        juce::AudioParameterFloatAttributes().withLabel ("Hz")));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "autoWahDepth", "Auto Wah Depth",
+        juce::NormalisableRange<float>(0.0f, 100.0f, 1.0f), 70.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("%")));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "autoWahFreq", "Auto Wah Freq",
+        juce::NormalisableRange<float>(100.0f, 2000.0f, 1.0f), 700.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("Hz")));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "autoWahQ", "Auto Wah Q",
+        juce::NormalisableRange<float>(0.5f, 10.0f, 0.01f), 2.5f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "autoWahMix", "Auto Wah Mix",
+        juce::NormalisableRange<float>(0.0f, 100.0f, 1.0f), 100.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("%")));
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        "autoWahWave", "Auto Wah Wave", false));
+
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        "envFilterBypass", "Envelope Filter Bypass", true));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "envFilterSensitivity", "Env Filter Sensitivity",
+        juce::NormalisableRange<float>(0.0f, 100.0f, 1.0f), 50.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("%")));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "envFilterDepth", "Env Filter Depth",
+        juce::NormalisableRange<float>(0.0f, 100.0f, 1.0f), 70.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("%")));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "envFilterFreq", "Env Filter Freq",
+        juce::NormalisableRange<float>(100.0f, 1000.0f, 1.0f), 300.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("Hz")));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "envFilterQ", "Env Filter Q",
+        juce::NormalisableRange<float>(0.5f, 10.0f, 0.01f), 2.5f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "envFilterAttack", "Env Filter Attack",
+        juce::NormalisableRange<float>(1.0f, 100.0f, 1.0f), 5.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("ms")));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "envFilterRelease", "Env Filter Release",
+        juce::NormalisableRange<float>(20.0f, 1000.0f, 1.0f), 250.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("ms")));
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        "envFilterMode", "Env Filter Mode", true));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "envFilterMix", "Env Filter Mix",
+        juce::NormalisableRange<float>(0.0f, 100.0f, 1.0f), 100.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("%")));
+
     params.push_back(std::make_unique<juce::AudioParameterBool>(
         "delayBypass", "Delay Bypass", true));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
@@ -434,6 +505,23 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
                 return juce::String (juce::roundToInt (value * 100.0f)) + "%";
             })));
 
+    // ---- Boost tab: clean gain stage and IR polarity toggles ----
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        "boostBypass", "Boost Bypass", false));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "boostLevel", "Boost Level",
+        juce::NormalisableRange<float>(-12.0f, 12.0f, 0.1f), 0.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("dB")));
+
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        "irInvert0", "IR A Polarity", false));
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        "irInvert1", "IR B Polarity", false));
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        "reverbIrLeftInvert", "Reverb IR L Polarity", false));
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        "reverbIrRightInvert", "Reverb IR R Polarity", false));
+
     return { params.begin(), params.end() };
 }
 
@@ -446,7 +534,8 @@ constexpr int kPostEqStateVersion = 6;
 constexpr int kReverbIrLevelStateVersion = 12;
 constexpr int kChorusStereoStateVersion = 13;
 constexpr int kDelayToneStateVersion = 14;
-constexpr int kFxStateVersion = kDelayToneStateVersion;
+constexpr int kWahBoostStateVersion = 15;
+constexpr int kFxStateVersion = kWahBoostStateVersion;
 
 juce::ValueTree findParameterState (const juce::ValueTree& state, const juce::String& id)
 {
@@ -598,6 +687,43 @@ void migrateDelayCharacterState (juce::ValueTree& state)
     addParameterIfMissing (state, "delayTone", 0.0f);
     addParameterIfMissing (state, "delayFuzz", 0.0f);
     state.setProperty ("fxVersion", kDelayToneStateVersion, nullptr);
+}
+
+void migrateWahBoostState (juce::ValueTree& state)
+{
+    // The three new pedals start bypassed; the boost and polarity toggles are
+    // neutral. Everything defaults to bypassed/neutral so old sessions sound
+    // identical.
+    for (const auto* id : { "wahBypass", "autoWahBypass", "envFilterBypass" })
+        addParameterIfMissing (state, id, 1.0f);
+
+    for (const auto* id : { "boostBypass", "irInvert0", "irInvert1",
+                            "reverbIrLeftInvert", "reverbIrRightInvert" })
+        addParameterIfMissing (state, id, 0.0f);
+
+    addParameterIfMissing (state, "wahPosition", 50.0f);
+    addParameterIfMissing (state, "wahQ", 2.5f);
+    addParameterIfMissing (state, "wahMix", 100.0f);
+
+    addParameterIfMissing (state, "autoWahRate", 0.5f);
+    addParameterIfMissing (state, "autoWahDepth", 70.0f);
+    addParameterIfMissing (state, "autoWahFreq", 700.0f);
+    addParameterIfMissing (state, "autoWahQ", 2.5f);
+    addParameterIfMissing (state, "autoWahMix", 100.0f);
+    addParameterIfMissing (state, "autoWahWave", 0.0f);
+
+    addParameterIfMissing (state, "envFilterSensitivity", 50.0f);
+    addParameterIfMissing (state, "envFilterDepth", 70.0f);
+    addParameterIfMissing (state, "envFilterFreq", 300.0f);
+    addParameterIfMissing (state, "envFilterQ", 2.5f);
+    addParameterIfMissing (state, "envFilterAttack", 5.0f);
+    addParameterIfMissing (state, "envFilterRelease", 250.0f);
+    addParameterIfMissing (state, "envFilterMode", 1.0f);
+    addParameterIfMissing (state, "envFilterMix", 100.0f);
+
+    addParameterIfMissing (state, "boostLevel", 0.0f);
+
+    state.setProperty ("fxVersion", kWahBoostStateVersion, nullptr);
 }
 
 void migrateFxCamelCaseState (juce::ValueTree& state)
@@ -870,12 +996,6 @@ NAMBerryProcessor::NAMBerryProcessor()
     postFxParams_.flangerDepth = cacheFx ("flangerDepth");
     postFxParams_.flangerManual = cacheFx ("flangerManual");
     postFxParams_.flangerFeedback = cacheFx ("flangerFeedback");
-    postFxParams_.phaserBypass = cacheFx ("phaserBypass");
-    postFxParams_.phaserMix = cacheFx ("phaserMix");
-    postFxParams_.phaserRate = cacheFx ("phaserRate");
-    postFxParams_.phaserDepth = cacheFx ("phaserDepth");
-    postFxParams_.phaserFeedback = cacheFx ("phaserFeedback");
-    postFxParams_.phaserStages = cacheFx ("phaserStages");
     postFxParams_.roomAmount = cacheFx ("roomAmount");
     postFxParams_.delayBypass = cacheFx ("delayBypass");
     postFxParams_.delayMix = cacheFx ("delayMix");
@@ -896,6 +1016,45 @@ NAMBerryProcessor::NAMBerryProcessor()
     postFxParams_.reverbIrLevel = cacheFx ("reverbIrLevel");
     performanceModeParam_ = cacheFx ("reducedMotion");
 
+    // Wah / auto-wah / envelope filter / phaser (phaser moved out of PostEffects).
+    wahParams_.wahBypass = cacheFx ("wahBypass");
+    wahParams_.wahPosition = cacheFx ("wahPosition");
+    wahParams_.wahQ = cacheFx ("wahQ");
+    wahParams_.wahMix = cacheFx ("wahMix");
+
+    wahParams_.autoWahBypass = cacheFx ("autoWahBypass");
+    wahParams_.autoWahRate = cacheFx ("autoWahRate");
+    wahParams_.autoWahDepth = cacheFx ("autoWahDepth");
+    wahParams_.autoWahFreq = cacheFx ("autoWahFreq");
+    wahParams_.autoWahQ = cacheFx ("autoWahQ");
+    wahParams_.autoWahMix = cacheFx ("autoWahMix");
+    wahParams_.autoWahWave = cacheFx ("autoWahWave");
+
+    wahParams_.envFilterBypass = cacheFx ("envFilterBypass");
+    wahParams_.envFilterSensitivity = cacheFx ("envFilterSensitivity");
+    wahParams_.envFilterDepth = cacheFx ("envFilterDepth");
+    wahParams_.envFilterFreq = cacheFx ("envFilterFreq");
+    wahParams_.envFilterQ = cacheFx ("envFilterQ");
+    wahParams_.envFilterAttack = cacheFx ("envFilterAttack");
+    wahParams_.envFilterRelease = cacheFx ("envFilterRelease");
+    wahParams_.envFilterMode = cacheFx ("envFilterMode");
+    wahParams_.envFilterMix = cacheFx ("envFilterMix");
+
+    wahParams_.phaserBypass = cacheFx ("phaserBypass");
+    wahParams_.phaserRate = cacheFx ("phaserRate");
+    wahParams_.phaserDepth = cacheFx ("phaserDepth");
+    wahParams_.phaserFeedback = cacheFx ("phaserFeedback");
+    wahParams_.phaserStages = cacheFx ("phaserStages");
+    wahParams_.phaserMix = cacheFx ("phaserMix");
+
+    // Clean boost and IR polarity toggles.
+    boostParams_.boostBypass = cacheFx ("boostBypass");
+    boostParams_.boostLevel = cacheFx ("boostLevel");
+    boostParams_.irInvert0 = cacheFx ("irInvert0");
+    boostParams_.irInvert1 = cacheFx ("irInvert1");
+    boostParams_.reverbIrLeftInvert = cacheFx ("reverbIrLeftInvert");
+    boostParams_.reverbIrRightInvert = cacheFx ("reverbIrRightInvert");
+
     // Instantiate all DSP modules
     dropTuner_ = std::make_unique<DropTuner>();
     noiseGate_ = std::make_unique<NoiseGate>();
@@ -911,6 +1070,12 @@ NAMBerryProcessor::NAMBerryProcessor()
     postAmpEQ_ = std::make_unique<PostAmpEQ>();
     postEffects_ = std::make_unique<PostEffects>();
     room_ = std::make_unique<RoomSim>();
+
+    manualWah_ = std::make_unique<ManualWah>();
+    autoWah_ = std::make_unique<AutoWah>();
+    envFilter_ = std::make_unique<EnvelopeFilter>();
+    phaser_ = std::make_unique<Phaser>();
+    cleanBoost_ = std::make_unique<CleanBoost>();
 }
 
 NAMBerryProcessor::~NAMBerryProcessor() = default;
@@ -948,6 +1113,12 @@ void NAMBerryProcessor::prepareToPlay (double sampleRate, int maxSamplesPerBlock
     postEffects_->prepare (spec);
     room_->prepare (spec);
 
+    manualWah_->prepare (spec);
+    autoWah_->prepare (spec);
+    envFilter_->prepare (spec);
+    phaser_->prepare (spec);
+    cleanBoost_->prepare (spec);
+
     restoreSavedFiles();
 }
 
@@ -978,8 +1149,9 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     //==============================================================================
     // Signal chain order (see spec.md §3.1):
     // Input → Tuner (detect) → Impersonator → Pitch (capo/drop) → NoiseGate →
-    // Acoustic Sim → Compressor → NAM Pedal → Pre-Amp EQ → NAM Amp →
-    // Post-Amp EQ → IR Loader → Post FX → Reverb IR → Room → Master
+    // Acoustic Sim → Compressor → Wah / Auto-Wah / Envelope Filter / Phaser →
+    // NAM Pedal → Pre-Amp EQ → Clean Boost → NAM Amp → Post-Amp EQ →
+    // IR Loader → Post FX → Reverb IR → Room → Master
     //==============================================================================
 
     const bool preFxBypassed = apvts_.getRawParameterValue("preFxBypass")->load() > 0.5f;
@@ -1078,7 +1250,55 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         compressor_->processBlock(buffer, midiMessages);
     }
 
-    // 5. NAM Pedal / Preamp model (optional, bypassable) — runs before the amp section
+    // 5. Envelope/Phase tab pedals (pre-amp, after compression).
+    {
+        const auto value = [] (const std::atomic<float>* parameter)
+        {
+            return parameter != nullptr ? parameter->load() : 0.0f;
+        };
+
+        const bool sectionBypassed = preFxBypassed;
+
+        // Manual/MIDI wah.
+        manualWah_->setBypass (sectionBypassed || value (wahParams_.wahBypass) > 0.5f);
+        manualWah_->setPosition (value (wahParams_.wahPosition));
+        manualWah_->setQ (value (wahParams_.wahQ));
+        manualWah_->setMix (value (wahParams_.wahMix));
+        manualWah_->processBlock (buffer);
+
+        // Timing-based auto-wah.
+        autoWah_->setBypass (sectionBypassed || value (wahParams_.autoWahBypass) > 0.5f);
+        autoWah_->setRate (value (wahParams_.autoWahRate));
+        autoWah_->setDepth (value (wahParams_.autoWahDepth));
+        autoWah_->setFreq (value (wahParams_.autoWahFreq));
+        autoWah_->setQ (value (wahParams_.autoWahQ));
+        autoWah_->setMix (value (wahParams_.autoWahMix));
+        autoWah_->setWaveformSine (value (wahParams_.autoWahWave) > 0.5f);
+        autoWah_->processBlock (buffer);
+
+        // Dynamics-based envelope filter.
+        envFilter_->setBypass (sectionBypassed || value (wahParams_.envFilterBypass) > 0.5f);
+        envFilter_->setSensitivity (value (wahParams_.envFilterSensitivity));
+        envFilter_->setDepth (value (wahParams_.envFilterDepth));
+        envFilter_->setFreq (value (wahParams_.envFilterFreq));
+        envFilter_->setQ (value (wahParams_.envFilterQ));
+        envFilter_->setAttackMs (value (wahParams_.envFilterAttack));
+        envFilter_->setReleaseMs (value (wahParams_.envFilterRelease));
+        envFilter_->setUpMode (value (wahParams_.envFilterMode) > 0.5f);
+        envFilter_->setMix (value (wahParams_.envFilterMix));
+        envFilter_->processBlock (buffer);
+
+        // Phaser moved out of Post FX into the pre-amp position.
+        phaser_->setBypass (sectionBypassed || value (wahParams_.phaserBypass) > 0.5f);
+        phaser_->setRate (juce::jlimit (0.05f, 8.0f, value (wahParams_.phaserRate)));
+        phaser_->setDepthPercent (value (wahParams_.phaserDepth));
+        phaser_->setFeedbackPercent (value (wahParams_.phaserFeedback));
+        phaser_->setStages (static_cast<int> (value (wahParams_.phaserStages)));
+        phaser_->setMixPercent (value (wahParams_.phaserMix));
+        phaser_->processBlock (buffer);
+    }
+
+    // 6. NAM Pedal / Preamp model (optional, bypassable) — runs before the amp section
     {
         const bool pedalBypassed = apvts_.getRawParameterValue("pedalBypass")->load() > 0.5f;
         if (!preFxBypassed && !pedalBypassed && namPedal_->hasModel())
@@ -1099,7 +1319,7 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         }
     }
 
-    // 6. Pre-Amp EQ
+    // 7. Pre-Amp EQ
     {
         const bool preEqBypassed = apvts_.getRawParameterValue("preEqBypass")->load() > 0.5f;
         preAmpEQ_->setBypass(preFxBypassed || preEqBypassed);
@@ -1119,7 +1339,17 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         preAmpEQ_->processBlock(buffer, midiMessages);
     }
 
-    // 7. NAM Amp Model
+    // 8. Clean Boost (transparent gain stage before the amp).
+    {
+        cleanBoost_->setBypass (preFxBypassed
+                                || (boostParams_.boostBypass != nullptr
+                                    && boostParams_.boostBypass->load() > 0.5f));
+        cleanBoost_->setLevelDb (boostParams_.boostLevel != nullptr
+                                 ? boostParams_.boostLevel->load() : 0.0f);
+        cleanBoost_->processBlock (buffer);
+    }
+
+    // 9. NAM Amp Model
     {
         const bool ampBypassed = apvts_.getRawParameterValue("ampBypass")->load() > 0.5f;
         const float ampGainDb = apvts_.getRawParameterValue("ampGain")->load();
@@ -1135,7 +1365,7 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         namModel_->processBlock(buffer, midiMessages);
     }
 
-    // 8. Post-Amp EQ (8-band graphical EQ)
+    // 10. Post-Amp EQ (8-band graphical EQ)
     {
         if (postEqParams_.bypass != nullptr)
             postAmpEQ_->setBypass (postEqParams_.bypass->load() > 0.5f);
@@ -1175,15 +1405,22 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     if (performanceModeParam_ == nullptr || performanceModeParam_->load() <= 0.5f)
         postEqSpectrum_.pushBlock (buffer);
 
-    // 9. IR Loader (two IRs, crossfaded by one blend control)
+    // 11. IR Loader (two IRs, crossfaded by one blend control)
     {
+        const auto value = [] (const std::atomic<float>* parameter)
+        {
+            return parameter != nullptr ? parameter->load() : 0.0f;
+        };
+
         const bool irBypassed = apvts_.getRawParameterValue("irBypass")->load() > 0.5f;
         irLoader_->setBypass(irBypassed);
         irLoader_->setBlend(apvts_.getRawParameterValue("irBlend")->load());
+        irLoader_->setSlotInvert (0, value (boostParams_.irInvert0) > 0.5f);
+        irLoader_->setSlotInvert (1, value (boostParams_.irInvert1) > 0.5f);
         irLoader_->processBlock(buffer, midiMessages);
     }
 
-    // 10. Post effects
+    // 12. Post effects
     {
         const auto& fx = postFxParams_;
         const auto value = [] (const std::atomic<float>* parameter)
@@ -1194,7 +1431,6 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         postEffects_->setBypass (value (fx.bypass) > 0.5f
             || (value (fx.chorusBypass) > 0.5f
                 && value (fx.flangerBypass) > 0.5f
-                && value (fx.phaserBypass) > 0.5f
                 && value (fx.delayBypass) > 0.5f
                 && value (fx.reverbBypass) > 0.5f));
 
@@ -1213,13 +1449,6 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         postEffects_->setFlangerManual (value (fx.flangerManual));
         postEffects_->setFlangerFeedback (value (fx.flangerFeedback));
 
-        postEffects_->setPhaserBypass (value (fx.phaserBypass) > 0.5f);
-        postEffects_->setPhaserMix (value (fx.phaserMix));
-        postEffects_->setPhaserRate (value (fx.phaserRate));
-        postEffects_->setPhaserDepth (value (fx.phaserDepth));
-        postEffects_->setPhaserFeedback (value (fx.phaserFeedback));
-        postEffects_->setPhaserStages (static_cast<int> (value (fx.phaserStages)));
-
         postEffects_->setDelayBypass (value (fx.delayBypass) > 0.5f);
         postEffects_->setDelayMix (value (fx.delayMix));
         postEffects_->setDelayTimeMs (value (fx.delayTimeMs));
@@ -1236,7 +1465,7 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         postEffects_->processBlock(buffer, midiMessages);
     }
 
-    // 11. Convolution reverb IR pedal. Two full stereo IRs run in parallel as
+    // 13. Convolution reverb IR pedal. Two full stereo IRs run in parallel as
     // wet sends; the highest Mix crossfades the dry signal out. The whole Post
     // FX tab bypass also shuts this stage off.
     {
@@ -1252,6 +1481,9 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         reverbIrLoader_->setMix (1, value (fx.reverbIrRightMix));
         reverbIrLoader_->setLevelDb (value (fx.reverbIrLevel));
 
+        reverbIrLoader_->setSlotInvert (0, value (boostParams_.reverbIrLeftInvert) > 0.5f);
+        reverbIrLoader_->setSlotInvert (1, value (boostParams_.reverbIrRightInvert) > 0.5f);
+
         // Cutoff rewrites the IR waveform, so only the atomic is stored here;
         // the actual file reload happens on the message thread.
         const bool cutoffChanged =
@@ -1264,7 +1496,7 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         reverbIrLoader_->processBlock (buffer, midiMessages);
     }
 
-    // 12. Room. A short dark ambience tail at the end of the chain, before the
+    // 14. Room. A short dark ambience tail at the end of the chain, before the
     // fixed master trim. The raw parameter is cached with the other FX values
     // so nothing constructs parameter IDs on the audio thread.
     {
@@ -1274,7 +1506,7 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         room_->processBlock (buffer);
     }
 
-    // 13. Master output. A fixed +6 dB trim makes the plugin sit at a more
+    // 15. Master output. A fixed +6 dB trim makes the plugin sit at a more
     // useful level without changing the saved Master value.
     {
         const float gainDb = apvts_.getRawParameterValue("masterOutput")->load();
@@ -1290,8 +1522,8 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 // truth and clears this bookkeeping entirely.
 void NAMBerryProcessor::syncAcousticSimChainState()
 {
-    static constexpr std::array<const char*, 5> managedIds {
-        "pedalBypass", "ampBypass", "preEqBypass", "postEqBypass", "irBypass"
+    static constexpr std::array<const char*, 6> managedIds {
+        "pedalBypass", "ampBypass", "preEqBypass", "postEqBypass", "irBypass", "boostBypass"
     };
 
     const bool engaged = apvts_.getRawParameterValue("acousticSimBypass")->load() <= 0.5f;
@@ -1424,6 +1656,9 @@ void NAMBerryProcessor::setStateInformation (const void* data, int sizeInBytes)
 
             if (version < kDelayToneStateVersion)
                 migrateDelayCharacterState (state);
+
+            if (version < kWahBoostStateVersion)
+                migrateWahBoostState (state);
 
             apvts_.replaceState (state);
 

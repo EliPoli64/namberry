@@ -233,6 +233,9 @@ void Phaser::setStages (int stages)
 
 void Phaser::processBlock (juce::AudioBuffer<float>& buffer)
 {
+    if (bypass_)
+        return;
+
     const int numSamples = buffer.getNumSamples();
     const int numChannels = juce::jmin (2, buffer.getNumChannels());
 

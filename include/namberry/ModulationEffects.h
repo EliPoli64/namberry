@@ -89,6 +89,14 @@ public:
     void setFeedbackPercent (float percent);
     void setMixPercent (float percent);
     void setStages (int stages);
+    void setBypass (bool bypassed)
+    {
+        if (bypassed && ! bypass_)
+            reset();
+
+        bypass_ = bypassed;
+    }
+    bool isBypassed() const { return bypass_; }
 
 private:
     static constexpr int maxStages = 12;
@@ -106,6 +114,7 @@ private:
     int activeStages_ = 8;
     int updateCounter_ = 0;
     bool stageDirty_ = false;
+    bool bypass_ = true;
 
     float depth_ = 0.7f;
     float feedback_ = 0.3f;

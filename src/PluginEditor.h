@@ -86,7 +86,7 @@ private:
     std::vector<std::vector<juce::Component*>> tabPanels_;
     std::vector<juce::Component*> allPanels_;
     std::unique_ptr<FilePopup> filePopup_;
-    int currentTabIndex_ = 0;
+    int currentTabIndex_ = 3; // Default to the Amp tab (Pre FX, Envelope/Phase, Boost, Amp, ...)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NAMBerryEditor)
 };

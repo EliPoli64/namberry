@@ -8,6 +8,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
 
 namespace {
@@ -68,6 +69,12 @@ juce::MouseEvent makeMouseEvent (juce::Component& target,
 {
     const auto now = juce::Time::getCurrentTime();
 
+    if (juce::Desktop::getInstance().getNumMouseSources() == 0)
+    {
+        std::cerr << "FAIL: no mouse source available (headless display?)\n";
+        std::exit (1);
+    }
+
     return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(),
                              position,
                              modifiers,
@@ -79,6 +86,12 @@ void leftClick (juce::Component& target, float x, float y)
 {
     target.mouseDown (makeMouseEvent (target, { x, y },
                                       juce::ModifierKeys::leftButtonModifier));
+}
+
+void click (juce::Component& target, float x, float y)
+{
+    leftClick (target, x, y);
+    target.mouseUp (makeMouseEvent (target, { x, y }, juce::ModifierKeys()));
 }
 
 void dragLeft (juce::Component& target, juce::Point<float> from, juce::Point<float> to)
@@ -176,9 +189,16 @@ int main (int argc, char** argv)
         return 1;
     }
 
-    static const char* names[] = { "pre-fx", "amp", "post-eq", "ir", "post-fx" };
+    if (tabBar->getCurrentTabIndex() != 3)
+    {
+        std::cerr << "FAIL: editor does not open on the Amp tab\n";
+        return 1;
+    }
 
-    for (int tab = 0; tab < 5; ++tab)
+    static const char* names[] = { "pre-fx", "envelope-phase", "boost", "amp",
+                                   "ir", "post-eq", "post-fx" };
+
+    for (int tab = 0; tab < 7; ++tab)
     {
         // No change message here: layoutContent() reads the tab bar's index,
         // so a resize is enough and the tool stays message-loop free.
@@ -204,7 +224,7 @@ int main (int argc, char** argv)
             return 1;
         }
 
-        if (tab == 1)
+        if (tab == 3)
         {
             auto* screen = findChildByName (editor, "AmpScreen");
             auto* header = screen != nullptr ? screen->getParentComponent() : nullptr;
@@ -272,7 +292,7 @@ int main (int argc, char** argv)
     }
 
     // Amp tab: tapping the grille screen lists the model folder.
-    tabBar->setCurrentTabIndex (1, false);
+    tabBar->setCurrentTabIndex (3, false);
     editor.resized();
 
     if (auto* screen = findChildByName (editor, "AmpScreen"))
@@ -296,7 +316,7 @@ int main (int argc, char** argv)
         std::cerr << "FAIL: amp LOAD button not found\n";
 
     // IR tab: tapping the IR screen lists the IR folder.
-    tabBar->setCurrentTabIndex (3, false);
+    tabBar->setCurrentTabIndex (4, false);
     editor.resized();
 
     if (auto* screen = findChildByName (editor, "IrScreen0"))
@@ -319,9 +339,28 @@ int main (int argc, char** argv)
     if (findButton (editor, "LOAD") == nullptr)
         std::cerr << "FAIL: IR LOAD button not found\n";
 
+    // The polarity toggle must flip the IR slot parameter.
+    if (auto* polarity = findChildByName (editor, "irInvert0"))
+    {
+        auto* parameter = processor.getValueTreeState().getRawParameterValue ("irInvert0");
+        const float before = parameter != nullptr ? parameter->load() : -1.0f;
+
+        click (*polarity, polarity->getWidth() * 0.5f,
+               polarity->getHeight() * 0.5f);
+
+        const float after = parameter != nullptr ? parameter->load() : -1.0f;
+
+        if (before == after)
+            std::cerr << "FAIL: IR polarity toggle did not change irInvert0\n";
+    }
+    else
+    {
+        std::cerr << "FAIL: IR polarity toggle not found\n";
+    }
+
     // Post FX tab: both convolution reverb IR slots use the same file picker
     // pattern as the cabinet loader, each with its own screen and folder.
-    tabBar->setCurrentTabIndex (4, false);
+    tabBar->setCurrentTabIndex (6, false);
     editor.resized();
 
     for (int slot = 0; slot < 2; ++slot)
@@ -362,7 +401,7 @@ int main (int argc, char** argv)
 
     // Post EQ tab: drag band 1, change its Q with the wheel, then double-click
     // it back to 0 dB. This exercises the graphical editor without a screen.
-    tabBar->setCurrentTabIndex (2, false);
+    tabBar->setCurrentTabIndex (5, false);
     editor.resized();
 
     bool interactionOk = true;
