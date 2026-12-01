@@ -427,6 +427,71 @@ public:
             g.drawEllipse (pedal.getCentreX() - 3.0f, pedal.getBottom() - 7.0f,
                            6.0f, 4.0f, 1.0f);
         }
+        else if (text == "Envelope/Phase")
+        {
+            // Side profile: forehead, nose, lips, chin and neck.
+            auto face = iconArea.withSizeKeepingCentre (24.0f, 24.0f);
+            const auto x = face.getX();
+            const auto y = face.getY();
+            const auto w = face.getWidth();
+            const auto h = face.getHeight();
+
+            juce::Path profile;
+            profile.startNewSubPath (x + w * 0.25f, y + h);
+            profile.lineTo (x + w * 0.25f, y + h * 0.78f);
+            profile.cubicTo (x + w * 0.38f, y + h * 0.83f,
+                             x + w * 0.50f, y + h * 0.80f,
+                             x + w * 0.59f, y + h * 0.72f);
+            profile.lineTo (x + w * 0.72f, y + h * 0.68f);
+            profile.lineTo (x + w * 0.76f, y + h * 0.60f);
+            profile.lineTo (x + w * 0.67f, y + h * 0.56f);
+            profile.lineTo (x + w * 0.81f, y + h * 0.43f);
+            profile.lineTo (x + w * 0.68f, y + h * 0.34f);
+            profile.lineTo (x + w * 0.68f, y + h * 0.24f);
+            profile.cubicTo (x + w * 0.60f, y + h * 0.04f,
+                             x + w * 0.38f, y + h * 0.00f,
+                             x + w * 0.25f, y + h * 0.13f);
+            profile.cubicTo (x + w * 0.12f, y + h * 0.25f,
+                             x + w * 0.12f, y + h * 0.51f,
+                             x + w * 0.21f, y + h * 0.63f);
+            profile.lineTo (x + w * 0.21f, y + h * 0.78f);
+            profile.lineTo (x + w * 0.25f, y + h);
+            g.strokePath (profile, juce::PathStrokeType (1.3f,
+                                                          juce::PathStrokeType::curved,
+                                                          juce::PathStrokeType::rounded));
+
+            g.fillEllipse (x + w * 0.43f, y + h * 0.32f, 2.2f, 2.2f);
+        }
+        else if (text == "Boost")
+        {
+            // Speedometer with the needle pinned at the right-hand maximum.
+            auto gauge = iconArea.withSizeKeepingCentre (26.0f, 24.0f);
+            const auto centre = juce::Point<float> (gauge.getCentreX(),
+                                                    gauge.getBottom() - 5.0f);
+            const float radius = 9.5f;
+
+            juce::Path arc;
+            arc.addCentredArc (centre.x, centre.y, radius, radius, 0.0f,
+                               -juce::MathConstants<float>::halfPi,
+                               juce::MathConstants<float>::halfPi, true);
+            g.strokePath (arc, juce::PathStrokeType (1.6f,
+                                                      juce::PathStrokeType::curved,
+                                                      juce::PathStrokeType::rounded));
+
+            for (int i = 0; i <= 4; ++i)
+            {
+                const auto angle = -juce::MathConstants<float>::halfPi
+                                 + (float) i * juce::MathConstants<float>::pi * 0.25f;
+                const auto dir = juce::Point<float> (std::sin (angle),
+                                                     -std::cos (angle));
+                g.drawLine ({ centre + dir * (radius - 1.0f),
+                              centre + dir * (radius + 2.0f) }, 1.0f);
+            }
+
+            const auto needleEnd = centre + juce::Point<float> (radius - 1.5f, 0.0f);
+            g.drawLine ({ centre, needleEnd }, 2.0f);
+            g.fillEllipse (centre.x - 2.0f, centre.y - 2.0f, 4.0f, 4.0f);
+        }
         else if (text == "Amp")
         {
             auto head = iconArea.withSizeKeepingCentre (24.0f, 15.0f);
@@ -496,7 +561,7 @@ public:
             textColour = textColour.withAlpha (0.35f);
 
         g.setColour (textColour);
-        g.setFont (baumansFont (11.0f));
+        g.setFont (baumansFont (13.5f));
         g.drawFittedText (text, textArea.toNearestInt(),
                           juce::Justification::centred, 1);
 
@@ -1427,38 +1492,6 @@ private:
     bool invert_ = true;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Footswitch)
-};
-
-//==============================================================================
-/// Footer row that pairs the bypass footswitch with one extra knob, for pedals
-/// that carry a dedicated output level.
-class FooterWithKnob : public juce::Component
-{
-public:
-    FooterWithKnob (juce::Component& footswitch, juce::Component& knob)
-        : footswitch_ (footswitch), knob_ (knob)
-    {
-        addAndMakeVisible (footswitch_);
-        addAndMakeVisible (knob_);
-    }
-
-    static constexpr int preferredWidth = ParamControl::cellWidth + 8 + 64;
-
-    /// The wrapped knob, so the owner can apply its unit theme.
-    juce::Component* knobControl() const { return &knob_; }
-
-    void resized() override
-    {
-        auto r = getLocalBounds();
-        knob_.setBounds (r.removeFromRight (ParamControl::cellWidth));
-        footswitch_.setBounds (r.withSizeKeepingCentre (64, r.getHeight()));
-    }
-
-private:
-    juce::Component& footswitch_;
-    juce::Component& knob_;
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FooterWithKnob)
 };
 
 //==============================================================================
@@ -3034,14 +3067,7 @@ public:
     void applyUnitTheme (juce::Component* item)
     {
         if (auto* control = dynamic_cast<ParamControl*> (item))
-        {
             control->setUnitTheme (bodyColour_, accentColour_);
-        }
-        else if (auto* withKnob = dynamic_cast<FooterWithKnob*> (item))
-        {
-            if (auto* knob = dynamic_cast<ParamControl*> (withKnob->knobControl()))
-                knob->setUnitTheme (bodyColour_, accentColour_);
-        }
     }
 
     /// Performance mode stops the decorative hover timer; the glow snaps to
@@ -4582,7 +4608,7 @@ void NAMBerryEditor::buildUi()
     const juce::Colour wahBody       (0xffd4a03c), wahAccent       (0xffffe082);
     const juce::Colour autoWahBody   (0xff3ca0d4), autoWahAccent   (0xff82d4ff);
     const juce::Colour envFilterBody (0xffa03cd4), envFilterAccent (0xffd482ff);
-    const juce::Colour boostBody     (0xff2e8f57), boostAccent     (0xff6ee39a);
+    const juce::Colour boostBody     (0xff2b3038), boostAccent     (0xffc6ff6a);
 
     // 1. Pre FX -------------------------------------------------------------
     // The tuner sits permanently in the editor header, so the pedalboard keeps
@@ -4697,12 +4723,7 @@ void NAMBerryEditor::buildUi()
             preEq->addItem (makeControl ("preEqQ" + i, juce::String (bandNames[band]) + " Q"));
         }
 
-        auto volume = std::make_unique<FooterWithKnob> (
-            *makeFootswitch ("preEqBypass", eqAccent, eqBody),
-            *makeControl ("preEqVolume", "Volume"));
-        auto* rawVolume = volume.get();
-        ownedControls_.push_back (std::move (volume));
-        preEq->setFooter (rawVolume, 82, FooterWithKnob::preferredWidth);
+        preEq->setFooter (makeFootswitch ("preEqBypass", eqAccent, eqBody), 92);
     }
 
     // 2. Envelope/Phase tab (pre-amp modulation pedals) ----------------------
@@ -5508,6 +5529,8 @@ void NAMBerryEditor::showMidiMenu()
         { "inputGain",    "Input" },
         { "tuningReference", "Tuner" },
         { "preFxBypass",  "Sections" },
+        { "envelopePhaseBypass", "Sections" },
+        { "boostTabBypass", "Sections" },
         { "postFxBypass", "Sections" },
         { "reducedMotion", "Sections" },
     };
@@ -5667,54 +5690,48 @@ void NAMBerryEditor::updateMidiBadges()
 
 void NAMBerryEditor::toggleTabBypass (int tabIndex)
 {
-    // Each tab maps to one or more bypass parameters. The new tabs group
-    // several pedals, so right-clicking toggles the whole group: if every unit
-    // is bypassed the tab re-enables them all, otherwise it bypasses them all.
-    static const std::array<std::vector<const char*>, 7> ids {{
-        { "preFxBypass" },
-        { "wahBypass", "autoWahBypass", "envFilterBypass", "phaserBypass" },
-        { "pedalBypass", "preEqBypass", "boostBypass" },
-        { "ampBypass" },
-        { "irBypass" },
-        { "postEqBypass" },
-        { "postFxBypass" }
-    }};
+    // Each tab owns one section-bypass parameter. Right-clicking toggles only
+    // that parameter, so the individual pedal bypasses inside a grouped tab
+    // are preserved.
+    static const std::array<const char*, 7> ids {
+        "preFxBypass",
+        "envelopePhaseBypass",
+        "boostTabBypass",
+        "ampBypass",
+        "irBypass",
+        "postEqBypass",
+        "postFxBypass"
+    };
 
     if (tabIndex < 0 || tabIndex >= (int) ids.size())
         return;
 
     auto& state = processor_.getValueTreeState();
-    bool allBypassed = true;
+    const auto* value = state.getRawParameterValue (ids[(size_t) tabIndex]);
+    const float newValue = value != nullptr && value->load() > 0.5f ? 0.0f : 1.0f;
 
-    for (const auto* id : ids[(size_t) tabIndex])
-    {
-        if (auto* value = state.getRawParameterValue (id))
-            allBypassed = allBypassed && value->load() > 0.5f;
-    }
-
-    const float newValue = allBypassed ? 0.0f : 1.0f;
-
-    for (const auto* id : ids[(size_t) tabIndex])
-        if (auto* parameter = state.getParameter (id))
-            parameter->setValueNotifyingHost (newValue);
+    if (auto* parameter = state.getParameter (ids[(size_t) tabIndex]))
+        parameter->setValueNotifyingHost (newValue);
 
     updateTabVisuals();
 }
 
 void NAMBerryEditor::updateTabVisuals()
 {
-    static const std::array<std::vector<const char*>, 7> ids {{
-        { "preFxBypass" },
-        { "wahBypass", "autoWahBypass", "envFilterBypass", "phaserBypass" },
-        { "pedalBypass", "preEqBypass", "boostBypass" },
-        { "ampBypass" },
-        { "irBypass" },
-        { "postEqBypass" },
-        { "postFxBypass" }
-    }};
+    static const std::array<const char*, 7> ids {
+        "preFxBypass",
+        "envelopePhaseBypass",
+        "boostTabBypass",
+        "ampBypass",
+        "irBypass",
+        "postEqBypass",
+        "postFxBypass"
+    };
 
     auto& state = processor_.getValueTreeState();
 
+    // Tab LEDs track the section bypass only; individual pedals keep their own
+    // footswitch LEDs.
     for (int i = 0; i < tabBar_.getNumTabs() && i < (int) ids.size(); ++i)
     {
         auto* button = tabBar_.getTabButton (i);
@@ -5722,20 +5739,14 @@ void NAMBerryEditor::updateTabVisuals()
         if (button == nullptr)
             continue;
 
-        bool allBypassed = true;
-
-        for (const auto* id : ids[(size_t) i])
-        {
-            if (auto* value = state.getRawParameterValue (id))
-                allBypassed = allBypassed && value->load() > 0.5f;
-        }
-
+        const auto* value = state.getRawParameterValue (ids[(size_t) i]);
+        const bool bypassed = value != nullptr && value->load() > 0.5f;
         const bool wasBypassed = static_cast<bool> (
             button->getProperties().getWithDefault ("bypassed", false));
 
-        if (allBypassed != wasBypassed)
+        if (bypassed != wasBypassed)
         {
-            button->getProperties().set ("bypassed", allBypassed);
+            button->getProperties().set ("bypassed", bypassed);
             button->repaint();
         }
     }

@@ -2229,6 +2229,7 @@ int runFxStateMigrationTest()
                             "envFilterDepth", "envFilterFreq", "envFilterQ",
                             "envFilterAttack", "envFilterRelease", "envFilterMode",
                             "envFilterMix", "boostBypass", "boostLevel",
+                            "envelopePhaseBypass", "boostTabBypass",
                             "irInvert0", "irInvert1", "reverbIrLeftInvert",
                             "reverbIrRightInvert" })
         removeFromState (state, id);
@@ -2257,6 +2258,10 @@ int runFxStateMigrationTest()
     const float envFilterBypass = params.getRawParameterValue ("envFilterBypass")->load();
     const float boostBypass = params.getRawParameterValue ("boostBypass")->load();
     const float boostLevel = params.getRawParameterValue ("boostLevel")->load();
+    const float envelopePhaseBypass =
+        params.getRawParameterValue ("envelopePhaseBypass")->load();
+    const float boostTabBypass =
+        params.getRawParameterValue ("boostTabBypass")->load();
     const float irInvert0 = params.getRawParameterValue ("irInvert0")->load();
     const float reverbIrLeftInvert =
         params.getRawParameterValue ("reverbIrLeftInvert")->load();
@@ -2292,9 +2297,11 @@ int runFxStateMigrationTest()
                && envFilterBypass > 0.5f
                && boostBypass < 0.5f
                && std::abs (boostLevel) < 0.01f
+               && envelopePhaseBypass < 0.5f
+               && boostTabBypass < 0.5f
                && irInvert0 < 0.5f
                && reverbIrLeftInvert < 0.5f
-               && fxVersion == 15
+               && fxVersion == 16
                && oldRoomsRemoved;
 
     // Without a legacy bypass, the old room mix maps straight to Room.
@@ -2337,6 +2344,20 @@ int runFxStateMigrationTest()
 
     passed = passed && savedChorusStereo < 0.5f;
 
+    // The two grouped-tab bypasses are version-16 parameters and persist.
+    auto tabBypassState = params.copyState();
+    setValue (tabBypassState, "envelopePhaseBypass", 1.0f);
+    setValue (tabBypassState, "boostTabBypass", 1.0f);
+    loadState (tabBypassState);
+
+    const float savedEnvelopePhaseBypass =
+        params.getRawParameterValue ("envelopePhaseBypass")->load();
+    const float savedBoostTabBypass =
+        params.getRawParameterValue ("boostTabBypass")->load();
+
+    passed = passed && savedEnvelopePhaseBypass > 0.5f
+                    && savedBoostTabBypass > 0.5f;
+
     std::cout << "migration chorusMix=" << chorusMix
               << " chorusDepth=" << chorusDepth
               << " chorusStereo=" << chorusStereo
@@ -2351,6 +2372,9 @@ int runFxStateMigrationTest()
               << " roomAmount=" << roomAmount
               << " wah=" << wahBypass << "/" << wahPosition
               << " boost=" << boostBypass << "/" << boostLevel
+              << " tabBypass=" << envelopePhaseBypass << "/" << boostTabBypass
+              << " savedTabBypass=" << savedEnvelopePhaseBypass << "/"
+              << savedBoostTabBypass
               << " irInvert=" << irInvert0 << "/" << reverbIrLeftInvert
               << " v=" << fxVersion
               << " plain=" << plainRoomAmount
@@ -4296,6 +4320,169 @@ int runWahBoostTest()
     return passed ? 0 : 2;
 }
 
+int runTabBypassTest()
+{
+    // Scratch settings: constructing the processor must not touch the user's
+    // real NAMBerry.settings (AGENTS.md §11).
+    const juce::File scratchSettings ("/tmp/opencode/namberry-tab-bypass.settings");
+    scratchSettings.getParentDirectory().createDirectory();
+    scratchSettings.deleteFile();
+#if JUCE_WINDOWS
+    _putenv_s ("NAMBERRY_SETTINGS_FILE", scratchSettings.getFullPathName().toRawUTF8());
+#else
+    setenv ("NAMBERRY_SETTINGS_FILE", scratchSettings.getFullPathName().toRawUTF8(), 1);
+#endif
+
+    namberry::NAMBerryProcessor processor;
+    processor.setPlayConfigDetails (2, 2, 48000.0, 512);
+    processor.prepareToPlay (48000.0, 512);
+
+    auto& params = processor.getValueTreeState();
+
+    auto setParam = [&params] (const char* id, float normalised)
+    {
+        if (auto* parameter = params.getParameter (id))
+            parameter->setValueNotifyingHost (normalised);
+    };
+
+    auto setFloat = [&params] (const char* id, float value)
+    {
+        if (auto* parameter = params.getParameter (id))
+            parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
+    };
+
+    auto value = [&params] (const char* id)
+    {
+        auto* parameter = params.getRawParameterValue (id);
+        return parameter != nullptr ? parameter->load() : 0.0f;
+    };
+
+    auto renderRms = [&processor] (float frequency)
+    {
+        constexpr int blockSize = 512;
+        constexpr int totalBlocks = 16;
+        constexpr int skipBlocks = 8;
+
+        juce::AudioBuffer<float> buffer (2, blockSize);
+        juce::MidiBuffer midi;
+        double phase = 0.0;
+        double sumSquares = 0.0;
+
+        for (int block = 0; block < totalBlocks; ++block)
+        {
+            for (int i = 0; i < blockSize; ++i)
+            {
+                const float sample = 0.2f * static_cast<float> (std::sin (phase));
+                phase += 2.0 * juce::MathConstants<double>::pi
+                       * static_cast<double> (frequency) / 48000.0;
+                buffer.setSample (0, i, sample);
+                buffer.setSample (1, i, sample);
+            }
+
+            processor.processBlock (buffer, midi);
+
+            if (block >= skipBlocks)
+                for (int i = 0; i < blockSize; ++i)
+                {
+                    const double sample = buffer.getSample (0, i);
+                    sumSquares += sample * sample;
+                }
+        }
+
+        const double countedSamples =
+            static_cast<double> (totalBlocks - skipBlocks) * blockSize;
+        return static_cast<float> (std::sqrt (sumSquares / countedSamples));
+    };
+
+    // Keep the rest of the chain out of the way so the tab bypass is the only
+    // audible variable.
+    setParam ("preFxBypass", 0.0f);
+    setParam ("postFxBypass", 1.0f);
+    setParam ("postEqBypass", 1.0f);
+    setParam ("irBypass", 1.0f);
+    setParam ("ampBypass", 1.0f);
+    setParam ("acousticSimBypass", 1.0f);
+    setParam ("gateBypass", 1.0f);
+    setParam ("compBypass", 1.0f);
+    setParam ("impersonatorBypass", 1.0f);
+    setParam ("capoBypass", 1.0f);
+
+    // Boost tab: pedal/pre-EQ are off, clean boost is +12 dB. The tab bypass
+    // must mute that gain stage without touching the child bypass values.
+    setParam ("pedalBypass", 1.0f);
+    setParam ("preEqBypass", 1.0f);
+    setParam ("boostBypass", 0.0f);
+    setFloat ("boostLevel", 12.0f);
+    setParam ("boostTabBypass", 0.0f);
+    setParam ("envelopePhaseBypass", 1.0f);
+
+    processor.prepareToPlay (48000.0, 512);
+    const float boostActive = renderRms (220.0f);
+
+    setParam ("boostTabBypass", 1.0f);
+    processor.prepareToPlay (48000.0, 512);
+    const float boostBypassed = renderRms (220.0f);
+
+    // Pre FX is an independent tab now: bypassing it must not mute Boost.
+    setParam ("boostTabBypass", 0.0f);
+    setParam ("preFxBypass", 1.0f);
+    processor.prepareToPlay (48000.0, 512);
+    const float boostWithPreFxBypassed = renderRms (220.0f);
+    setParam ("preFxBypass", 0.0f);
+
+    // Envelope/Phase tab: a low-pass wah at position 0 should cut 400 Hz
+    // heavily, and the tab bypass must restore the dry level.
+    setParam ("boostTabBypass", 1.0f);
+    setParam ("envelopePhaseBypass", 0.0f);
+    setParam ("wahBypass", 0.0f);
+    setFloat ("wahPosition", 0.0f);
+    setFloat ("wahQ", 10.0f);
+    setFloat ("wahMix", 100.0f);
+    setParam ("autoWahBypass", 1.0f);
+    setParam ("envFilterBypass", 1.0f);
+    setParam ("phaserBypass", 1.0f);
+
+    processor.prepareToPlay (48000.0, 512);
+    const float envelopeActive = renderRms (400.0f);
+
+    setParam ("envelopePhaseBypass", 1.0f);
+    processor.prepareToPlay (48000.0, 512);
+    const float envelopeBypassed = renderRms (400.0f);
+
+    // Pre FX is independent here too.
+    setParam ("envelopePhaseBypass", 0.0f);
+    setParam ("preFxBypass", 1.0f);
+    processor.prepareToPlay (48000.0, 512);
+    const float envelopeWithPreFxBypassed = renderRms (400.0f);
+    setParam ("envelopePhaseBypass", 0.0f);
+    setParam ("preFxBypass", 0.0f);
+
+    const bool boostAudioOk = boostActive > boostBypassed * 3.0f;
+    const bool boostIndependentOk =
+        std::abs (boostWithPreFxBypassed - boostActive) < boostActive * 0.2f;
+    const bool envelopeAudioOk = envelopeBypassed > envelopeActive * 1.5f;
+    // If preFxBypass still gated the Envelope/Phase tab, this measurement
+    // would match the dry bypass level; it must stay in wah-processed range.
+    const bool envelopeIndependentOk =
+        envelopeWithPreFxBypassed < envelopeBypassed * 0.5f;
+    const bool childrenPreserved =
+        value ("boostBypass") < 0.5f && value ("wahBypass") < 0.5f;
+
+    const bool passed = boostAudioOk && boostIndependentOk
+                     && envelopeAudioOk && envelopeIndependentOk
+                     && childrenPreserved;
+
+    std::cout << "tab bypass boost=" << boostActive << "/" << boostBypassed
+              << " boostPreFx=" << boostWithPreFxBypassed
+              << " envelope=" << envelopeActive << "/" << envelopeBypassed
+              << " envelopePreFx=" << envelopeWithPreFxBypassed
+              << " childBoost=" << value ("boostBypass")
+              << " childWah=" << value ("wahBypass")
+              << " " << (passed ? "PASS" : "FAIL") << "\n";
+
+    return passed ? 0 : 2;
+}
+
 } // namespace
 
 int main (int argc, char** argv)
@@ -4333,6 +4520,9 @@ int main (int argc, char** argv)
 
     if (argc > 1 && juce::String (argv[1]) == "--wah-boost")
         return runWahBoostTest();
+
+    if (argc > 1 && juce::String (argv[1]) == "--tab-bypass")
+        return runTabBypassTest();
 
     if (argc > 1 && juce::String (argv[1]) == "--fx-state")
         return runFxStateMigrationTest();

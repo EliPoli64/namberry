@@ -219,6 +219,7 @@ private:
     // out of PostEffects, so its parameters are cached here instead.
     struct CachedWahParams
     {
+        std::atomic<float>* envelopePhaseBypass = nullptr;
         std::atomic<float>* wahBypass = nullptr;
         std::atomic<float>* wahPosition = nullptr;
         std::atomic<float>* wahQ = nullptr;
@@ -255,6 +256,7 @@ private:
     // Clean boost and IR polarity toggles.
     struct CachedBoostParams
     {
+        std::atomic<float>* boostTabBypass = nullptr;
         std::atomic<float>* boostBypass = nullptr;
         std::atomic<float>* boostLevel = nullptr;
         std::atomic<float>* irInvert0 = nullptr;

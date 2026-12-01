@@ -55,7 +55,7 @@ The editor is organized into the following seven tabs, in this exact order:
    - Phaser
 3. Boost
    - Pedal (NAM pedal model)
-   - Pre EQ (3 bands plus a Volume trim)
+   - Pre EQ (3 bands)
    - Clean Boost
 4. Amp
    - Tap-to-list model LCD (opens the folder popup), **LOAD** (system file browser) and arrows
@@ -86,7 +86,7 @@ The editor is organized into the following seven tabs, in this exact order:
 
 This order keeps the pedal before the amp, keeps all pre-amp shaping before the core amp model, and preserves the clear signal-flow layout the plugin UI should reflect. The editor opens on the **Amp** tab.
 
-Each tab uses a hardware icon (pedal, amp, EQ, speaker, sparkle) with a small label. Right-click any tab to bypass that section; the icon dims and shows a red LED while bypassed. The **Envelope/Phase** and **Boost** tabs group several units, so right-clicking them toggles every unit in the group.
+Each tab uses a hardware icon (pedal, face profile, speedometer, amp, EQ, speaker, sparkle) with a larger label. Right-click any tab to bypass that section; the icon dims and shows a red LED while bypassed. The **Envelope/Phase** and **Boost** tabs have independent section bypasses (`envelopePhaseBypass` and `boostTabBypass`) that gate the group without changing the individual pedal bypass values.
 
 A persistent bottom strip groups **Input Gain** (−24…+24 dB, default 0 dB), the tab buttons and **Room** / **Master** (master Output) into one centred row, with the knobs sitting immediately beside the tab bar. The tab buttons are a fixed, generous size with a larger icon and label.
 
@@ -152,7 +152,7 @@ The header **Performance** toggle (parameter ID `reducedMotion`, kept for state 
 - **Pre-EQ**: `MultiBandEQ`, built from JUCE’s `dsp::IIR` filters.
   - Three bands: low shelf, mid peak, high shelf.
   - Frequency 20 Hz–20 kHz, gain −24…+24 dB, Q 0.1–10.
-  - A footer **Volume** trim adds −12…+12 dB after the bands.
+  - The legacy `preEqVolume` trim (−12…+12 dB after the bands) remains in state and automation for compatibility, but the editor no longer shows a Volume knob.
 - **Post-EQ**: `PostAmpEQ`, also built from `dsp::IIR` biquads.
   - Eight bands with independent frequency, gain, Q and curve type. The type is chosen per band in the editor's focus strip: Low Pass (low shelf), High Pass (high shelf) or Band (peaking bell). Shelves are used for Low Pass/High Pass so the gain knob keeps its boost/cut meaning.
   - Defaults: band 0 Low Pass, bands 1–6 Band, band 7 High Pass.
@@ -305,11 +305,11 @@ The header **Performance** toggle (parameter ID `reducedMotion`, kept for state 
   - **ManualWah**: `wahPosition` (0–100 %, default 50) maps logarithmically to an 80 Hz–4 kHz cutoff; `wahQ` (0.5–10, default 2.5) and `wahMix` (0–100 %, default 100). Map a MIDI CC/expression pedal to `wahPosition` for a classic wah.
   - **AutoWah**: `autoWahRate` (0.05–10 Hz, default 1), `autoWahDepth` (0–100 %, default 50), `autoWahFreq` (80 Hz–4 kHz, default 700), `autoWahQ`, `autoWahMix` and `autoWahWave` (sine/triangle). The LFO sweeps the cutoff by ±1.5 octaves at full depth; the waveform only resets the LFO when the choice changes.
   - **EnvelopeFilter**: `envFilterSensitivity` (0–100 %), `envFilterDepth`, `envFilterFreq`, `envFilterQ`, `envFilterAttack`, `envFilterRelease`, `envFilterMode` (up/down, default up), `envFilterMix`. A rectified, attack/release-smoothed input envelope moves the cutoff around the centre frequency.
-  - Each pedal has its own bypass (`wahBypass`, `autoWahBypass`, `envFilterBypass`, all default on). They sit after the compressor and before the NAM pedal, and `preFxBypass` gates the whole group.
+  - Each pedal has its own bypass (`wahBypass`, `autoWahBypass`, `envFilterBypass`, all default on). They sit after the compressor and before the NAM pedal. `envelopePhaseBypass` gates the whole tab; `preFxBypass` gates only the Pre FX tab.
 
 ### 4.18 Clean Boost
 - **Goal**: A transparent post-pre-EQ level lift before the amp.
-- **Implementation**: `CleanBoost` applies a smoothed `boostLevel` gain (−12…+12 dB, default 0) after the pre-amp EQ and before the NAM amp. `boostBypass` defaults off (active) and passes the signal through at unity. Acoustic Sim auto-off force-bypasses it alongside the pedal, amp, EQs and IR. State version 15 adds both parameters.
+- **Implementation**: `CleanBoost` applies a smoothed `boostLevel` gain (−12…+12 dB, default 0) after the pre-amp EQ and before the NAM amp. `boostBypass` defaults off (active) and passes the signal through at unity. The Boost tab's `boostTabBypass` gates the NAM Pedal, Pre-Amp EQ and Clean Boost together without changing their individual bypasses; `preFxBypass` no longer affects this tab. Acoustic Sim auto-off force-bypasses it alongside the pedal, amp, EQs and IR. State version 15 adds the Clean Boost parameters; version 16 adds the independent tab bypasses.
 
 ---
 

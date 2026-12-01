@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <vector>
 
 namespace {
 
@@ -92,6 +93,14 @@ void click (juce::Component& target, float x, float y)
 {
     leftClick (target, x, y);
     target.mouseUp (makeMouseEvent (target, { x, y }, juce::ModifierKeys()));
+}
+
+void rightClick (juce::Component& target, juce::Point<float> position)
+{
+    // The editor handles right-clicks through its MouseListener registration;
+    // call the base interface so the private override still runs.
+    static_cast<juce::MouseListener&> (target).mouseDown (
+        makeMouseEvent (target, position, juce::ModifierKeys::rightButtonModifier));
 }
 
 void dragLeft (juce::Component& target, juce::Point<float> from, juce::Point<float> to)
@@ -574,6 +583,102 @@ int main (int argc, char** argv)
     {
         std::cerr << "FAIL: post EQ graph not found\n";
         interactionOk = false;
+    }
+
+    // Right-clicking a grouped tab must toggle only that tab's section bypass;
+    // the individual pedal bypasses must keep their current states.
+    if (tabBar == nullptr || tabBar->getNumTabs() < 3)
+    {
+        std::cerr << "FAIL: tab bar missing grouped tabs\n";
+        interactionOk = false;
+    }
+    else
+    {
+        auto& state = processor.getValueTreeState();
+
+        auto setParameter = [&state] (const char* id, float normalised)
+        {
+            if (auto* parameter = state.getParameter (id))
+                parameter->setValueNotifyingHost (normalised);
+        };
+
+        auto getParameter = [&state] (const char* id)
+        {
+            auto* parameter = state.getRawParameterValue (id);
+            return parameter != nullptr ? parameter->load() : -1.0f;
+        };
+
+        setParameter ("envelopePhaseBypass", 0.0f);
+        setParameter ("wahBypass", 0.0f);
+        setParameter ("autoWahBypass", 1.0f);
+        setParameter ("envFilterBypass", 0.0f);
+        setParameter ("phaserBypass", 1.0f);
+
+        setParameter ("boostTabBypass", 0.0f);
+        setParameter ("pedalBypass", 0.0f);
+        setParameter ("preEqBypass", 1.0f);
+        setParameter ("boostBypass", 0.0f);
+
+        auto clickTab = [&] (int index)
+        {
+            auto* button = tabBar->getTabButton (index);
+
+            if (button == nullptr)
+            {
+                std::cerr << "FAIL: tab button " << index << " not found\n";
+                interactionOk = false;
+                return;
+            }
+
+            const auto centre = button->getLocalBounds().toFloat().getCentre();
+            rightClick (editor, editor.getLocalPoint (button, centre));
+        };
+
+        auto checkTab = [&] (int index, const char* tabId,
+                             const std::vector<const char*>& childIds)
+        {
+            std::vector<float> before;
+
+            for (const auto* id : childIds)
+                before.push_back (getParameter (id));
+
+            clickTab (index);
+
+            if (getParameter (tabId) < 0.5f)
+            {
+                std::cerr << "FAIL: right-click did not bypass " << tabId << "\n";
+                interactionOk = false;
+            }
+
+            for (size_t i = 0; i < childIds.size(); ++i)
+                if (std::abs (getParameter (childIds[i]) - before[i]) > 0.01f)
+                {
+                    std::cerr << "FAIL: right-click changed child bypass "
+                              << childIds[i] << "\n";
+                    interactionOk = false;
+                }
+
+            clickTab (index);
+
+            if (getParameter (tabId) > 0.5f)
+            {
+                std::cerr << "FAIL: second right-click did not restore " << tabId << "\n";
+                interactionOk = false;
+            }
+
+            for (size_t i = 0; i < childIds.size(); ++i)
+                if (std::abs (getParameter (childIds[i]) - before[i]) > 0.01f)
+                {
+                    std::cerr << "FAIL: second right-click changed child bypass "
+                              << childIds[i] << "\n";
+                    interactionOk = false;
+                }
+        };
+
+        checkTab (1, "envelopePhaseBypass",
+                  { "wahBypass", "autoWahBypass", "envFilterBypass", "phaserBypass" });
+        checkTab (2, "boostTabBypass",
+                  { "pedalBypass", "preEqBypass", "boostBypass" });
     }
 
     if (! interactionOk)

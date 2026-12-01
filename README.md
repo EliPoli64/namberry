@@ -234,7 +234,7 @@ Input
 | **Post EQ** | Full-width 8-band graphical EQ with draggable nodes, per-band curve type, adjustable Q, high-pass/low-pass filters, and a live spectrum of the post-EQ signal behind the curve |
 | **Post FX** | Chorus / Vibrato, Flanger, Delay, Reverb, Reverb IR (two IR rows + L/R Mix/Cutoff + boost/cut Master) |
 
-Each tab shows a hardware icon (pedal, amp, EQ, speaker, sparkle). **Right-click any tab** to bypass that whole section; the icon dims and shows a red LED while bypassed. The **Envelope/Phase** and **Boost** tabs group several pedals, so right-clicking them bypasses (or re-enables) every unit in the group.
+Each tab shows a hardware icon (pedal, face profile, speedometer, amp, EQ, speaker, sparkle). **Right-click any tab** to bypass that whole section; the icon dims and shows a red LED while bypassed. The **Envelope/Phase** and **Boost** tabs have their own section bypass, so right-clicking them preserves the individual pedal states inside the group.
 
 The tab bar is centred at the top of the window. The same row carries the always-visible global controls: **Input Gain** (−24…+24 dB, default 0 dB) at the left end of the chain and **Room** / **Master** (master volume) at the right end. NAMBerry applies a fixed +6 dB output trim in addition to the saved Master value. The header contains the tuner, the **Performance** toggle and the **PRESET** menu.
 
@@ -395,7 +395,7 @@ Switching the delay off or changing between Ping-Pong and Mono clears its delay 
   - Linux: `~/.config/NAMBerry/NAMBerry.settings`
   - macOS/Windows: under the standard user application-data directory, in `NAMBerry/NAMBerry.settings`.
 
-DAW project state stores all parameter values through `AudioProcessorValueTreeState`; the model/IR paths, starting folders and MIDI controller mappings live in the per-user settings file. Existing projects with the old 0–1 modulation ranges are migrated once to the new percentage values when loaded, and projects from the four-slot IR era are converted to the two-IR Blend model once (the legacy `irMix`/`irPan`/`irPhase` parameters are dropped and `irBlend` is derived from which slots were up). Version 8 state migrates the old `imageMix` value to `roomAmount`, drops `imageWidth`/`imageMix` and the older room parameters, and defaults the new `delayPingPong` toggle on. Version 9 added `reverbIrBypass` (on) and a single `reverbIrMix`. Version 10 replaces that Mix with `reverbIrLeftMix` and `reverbIrRightMix`, seeded from the old value so older projects keep their wet level. Version 11 adds `reverbIrLeftCutoff` and `reverbIrRightCutoff`, defaulting to 3 s so existing IR tails are unchanged. Version 12 replaces the pedal's global-Master link with `reverbIrLevel` (default 0 dB) so the knob is a local wet boost/cut. Version 13 adds the chorus **Stereo** switch (on by default), version 14 adds the delay **Tone** and **Fuzz** knobs (both 0 by default), and version 15 adds the Envelope/Phase pedals (all bypassed), the Clean Boost (active at 0 dB), and the IR polarity toggles (all off).
+DAW project state stores all parameter values through `AudioProcessorValueTreeState`; the model/IR paths, starting folders and MIDI controller mappings live in the per-user settings file. Existing projects with the old 0–1 modulation ranges are migrated once to the new percentage values when loaded, and projects from the four-slot IR era are converted to the two-IR Blend model once (the legacy `irMix`/`irPan`/`irPhase` parameters are dropped and `irBlend` is derived from which slots were up). Version 8 state migrates the old `imageMix` value to `roomAmount`, drops `imageWidth`/`imageMix` and the older room parameters, and defaults the new `delayPingPong` toggle on. Version 9 added `reverbIrBypass` (on) and a single `reverbIrMix`. Version 10 replaces that Mix with `reverbIrLeftMix` and `reverbIrRightMix`, seeded from the old value so older projects keep their wet level. Version 11 adds `reverbIrLeftCutoff` and `reverbIrRightCutoff`, defaulting to 3 s so existing IR tails are unchanged. Version 12 replaces the pedal's global-Master link with `reverbIrLevel` (default 0 dB) so the knob is a local wet boost/cut. Version 13 adds the chorus **Stereo** switch (on by default), version 14 adds the delay **Tone** and **Fuzz** knobs (both 0 by default), version 15 adds the Envelope/Phase pedals (all bypassed), the Clean Boost (active at 0 dB), and the IR polarity toggles (all off), and version 16 adds independent Envelope/Phase and Boost tab bypasses (both active by default) without changing the saved child pedal states.
 
 ### UI
 
@@ -636,7 +636,7 @@ Engaging the pedal automatically switches the NAM Pedal, NAM Amp, Pre-EQ, Post-E
 
 ### EQs
 
-The Pre-EQ has three bands: low shelf, mid peak, high shelf with frequency, gain and Q, plus a **Volume** trim in its footer (−12…+12 dB, up to +12 dB of boost).
+The Pre-EQ has three bands: low shelf, mid peak, high shelf with frequency, gain and Q, plus a centred bypass footswitch. The old footer **Volume** knob is no longer shown; the saved `preEqVolume` value remains for compatibility with existing sessions.
 
 The Post-EQ is a full-width **8-band graphical EQ**. Drag a node horizontally to change frequency and vertically to change gain; use the mouse wheel for Q. A label above the graph names the focused band and its frequency (or the focused HPF/LPF). Double-click a node to disable that band: its gain flattens to 0 dB and the node turns into a hollow outline marked **OFF**. Double-click the hollow node again to restore the previous gain. Right-click for reset options. A fixed pair of **Boost** and **Q** knobs on the right retargets to whichever band or filter is focused. For HPF/LPF, the Q knob adjusts the filter Q and Boost is inactive. The **Flat** button zeroes all gains and resets the filters.
 
@@ -802,7 +802,8 @@ What they cover:
 - `--room`: verifies passthrough, short-delay timing and low-feedback decay, stereo decorrelation from a mono source, dark and audible wet level, odd block sizes, sample-rate robustness and stale-tail clearing.
 - `--modulation`: verifies finite chorus, flanger and standalone phaser output, all phaser stage counts, and bypass.
 - `--wah-boost`: verifies the manual wah cutoff sweep, auto-wah and envelope-filter output, the +6 dB clean boost, and IR polarity inversion.
-- `--fx-state`: verifies migration of old post-FX parameter ranges/defaults, that the version-13 chorus stereo switch defaults to on for old projects and persists when saved off, that the version-14 delay Tone/Fuzz defaults to 0, and that the version-15 Envelope/Phase, Clean Boost and IR polarity parameters default correctly.
+- `--tab-bypass`: verifies the Envelope/Phase and Boost tab bypasses mute their groups, preserve the child pedal bypass values, and no longer depend on `preFxBypass`.
+- `--fx-state`: verifies migration of old post-FX parameter ranges/defaults, that the version-13 chorus stereo switch defaults to on for old projects and persists when saved off, that the version-14 delay Tone/Fuzz defaults to 0, that the version-15 Envelope/Phase, Clean Boost and IR polarity parameters default correctly, and that the version-16 tab bypasses add active defaults and persist.
 - `--preset`: verifies preset save/load, including amp, cabinet IR and both reverb IR file paths.
 - `--compressor`: verifies gain reduction, automatic makeup gain and bypass.
 - `--impersonator`: verifies both pickup-direction EQ curves, manual Level and bypass.
@@ -830,7 +831,8 @@ xvfb-run -a -s "-screen 0 1280x800x24" \
 
 The snapshot run also drives a Post EQ drag, wheel-Q change, double-click
 disable/re-enable, the focused-band Boost/Q knobs and the curve-type switch,
-and fails if the parameters do not follow.
+right-clicks the grouped Envelope/Phase and Boost tabs to verify their child
+bypasses are preserved, and fails if the parameters do not follow.
 
 Writes:
 

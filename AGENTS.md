@@ -197,6 +197,7 @@ TEST=./build-standalone/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTes
 "$TEST" --room
 "$TEST" --modulation
 "$TEST" --wah-boost
+"$TEST" --tab-bypass
 "$TEST" --fx-state
 "$TEST" --preset
 "$TEST" --compressor
@@ -381,7 +382,8 @@ constexpr int kIrStateVersion = 4;
 constexpr int kPostEqStateVersion = 6;
 constexpr int kDelayToneStateVersion = 14;
 constexpr int kWahBoostStateVersion = 15;
-constexpr int kFxStateVersion = 15;
+constexpr int kTabBypassStateVersion = 16;
+constexpr int kFxStateVersion = kTabBypassStateVersion;
 ```
 
 `getStateInformation()` writes `fxVersion`; `setStateInformation()` runs the

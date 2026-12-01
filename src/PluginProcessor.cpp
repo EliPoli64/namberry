@@ -256,6 +256,10 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     params.push_back(std::make_unique<juce::AudioParameterBool>(
         "preFxBypass", "Pre FX Bypass", false));
     params.push_back(std::make_unique<juce::AudioParameterBool>(
+        "envelopePhaseBypass", "Envelope/Phase Bypass", false));
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        "boostTabBypass", "Boost Tab Bypass", false));
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
         "postFxBypass", "Post FX Bypass", false));
 
     // ---- Post effects ----
@@ -535,7 +539,8 @@ constexpr int kReverbIrLevelStateVersion = 12;
 constexpr int kChorusStereoStateVersion = 13;
 constexpr int kDelayToneStateVersion = 14;
 constexpr int kWahBoostStateVersion = 15;
-constexpr int kFxStateVersion = kWahBoostStateVersion;
+constexpr int kTabBypassStateVersion = 16;
+constexpr int kFxStateVersion = kTabBypassStateVersion;
 
 juce::ValueTree findParameterState (const juce::ValueTree& state, const juce::String& id)
 {
@@ -724,6 +729,16 @@ void migrateWahBoostState (juce::ValueTree& state)
     addParameterIfMissing (state, "boostLevel", 0.0f);
 
     state.setProperty ("fxVersion", kWahBoostStateVersion, nullptr);
+}
+
+void migrateTabBypassState (juce::ValueTree& state)
+{
+    // The grouped Envelope/Phase and Boost tabs now have their own section
+    // bypass. Default to active so existing sessions keep their child pedal
+    // bypasses exactly as saved.
+    addParameterIfMissing (state, "envelopePhaseBypass", 0.0f);
+    addParameterIfMissing (state, "boostTabBypass", 0.0f);
+    state.setProperty ("fxVersion", kTabBypassStateVersion, nullptr);
 }
 
 void migrateFxCamelCaseState (juce::ValueTree& state)
@@ -1017,6 +1032,7 @@ NAMBerryProcessor::NAMBerryProcessor()
     performanceModeParam_ = cacheFx ("reducedMotion");
 
     // Wah / auto-wah / envelope filter / phaser (phaser moved out of PostEffects).
+    wahParams_.envelopePhaseBypass = cacheFx ("envelopePhaseBypass");
     wahParams_.wahBypass = cacheFx ("wahBypass");
     wahParams_.wahPosition = cacheFx ("wahPosition");
     wahParams_.wahQ = cacheFx ("wahQ");
@@ -1048,6 +1064,7 @@ NAMBerryProcessor::NAMBerryProcessor()
     wahParams_.phaserMix = cacheFx ("phaserMix");
 
     // Clean boost and IR polarity toggles.
+    boostParams_.boostTabBypass = cacheFx ("boostTabBypass");
     boostParams_.boostBypass = cacheFx ("boostBypass");
     boostParams_.boostLevel = cacheFx ("boostLevel");
     boostParams_.irInvert0 = cacheFx ("irInvert0");
@@ -1257,7 +1274,7 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             return parameter != nullptr ? parameter->load() : 0.0f;
         };
 
-        const bool sectionBypassed = preFxBypassed;
+        const bool sectionBypassed = value (wahParams_.envelopePhaseBypass) > 0.5f;
 
         // Manual/MIDI wah.
         manualWah_->setBypass (sectionBypassed || value (wahParams_.wahBypass) > 0.5f);
@@ -1298,10 +1315,15 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         phaser_->processBlock (buffer);
     }
 
+    // The Boost tab bypass gates its three stages without touching their
+    // individual bypass parameters.
+    const bool boostTabBypassed = boostParams_.boostTabBypass != nullptr
+                               && boostParams_.boostTabBypass->load() > 0.5f;
+
     // 6. NAM Pedal / Preamp model (optional, bypassable) — runs before the amp section
     {
         const bool pedalBypassed = apvts_.getRawParameterValue("pedalBypass")->load() > 0.5f;
-        if (!preFxBypassed && !pedalBypassed && namPedal_->hasModel())
+        if (!boostTabBypassed && !pedalBypassed && namPedal_->hasModel())
         {
             const float pedalGainDb = apvts_.getRawParameterValue("pedalGain")->load();
             const float pedalOutputDb = apvts_.getRawParameterValue("pedalOutput")->load();
@@ -1322,7 +1344,7 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     // 7. Pre-Amp EQ
     {
         const bool preEqBypassed = apvts_.getRawParameterValue("preEqBypass")->load() > 0.5f;
-        preAmpEQ_->setBypass(preFxBypassed || preEqBypassed);
+        preAmpEQ_->setBypass(boostTabBypassed || preEqBypassed);
         preAmpEQ_->setBandParameters(0,
             apvts_.getRawParameterValue("preEqFreq0")->load(),
             apvts_.getRawParameterValue("preEqGain0")->load(),
@@ -1341,7 +1363,7 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
     // 8. Clean Boost (transparent gain stage before the amp).
     {
-        cleanBoost_->setBypass (preFxBypassed
+        cleanBoost_->setBypass (boostTabBypassed
                                 || (boostParams_.boostBypass != nullptr
                                     && boostParams_.boostBypass->load() > 0.5f));
         cleanBoost_->setLevelDb (boostParams_.boostLevel != nullptr
@@ -1659,6 +1681,9 @@ void NAMBerryProcessor::setStateInformation (const void* data, int sizeInBytes)
 
             if (version < kWahBoostStateVersion)
                 migrateWahBoostState (state);
+
+            if (version < kTabBypassStateVersion)
+                migrateTabBypassState (state);
 
             apvts_.replaceState (state);
 
