@@ -132,6 +132,7 @@ jobs:
           cp build/NAMBerry_artefacts/Release/Standalone/NAMberry \
             dist/NAMberry-linux-standalone/
           cp README.md LICENSE dist/NAMberry-linux-standalone/
+          cp -r docs dist/NAMberry-linux-standalone/
 
           ( cd build/NAMBerry_artefacts/Release/VST3 \
               && zip -r "$GITHUB_WORKSPACE/dist/NAMberry-linux-vst3.zip" NAMberry.vst3 )
