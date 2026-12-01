@@ -51,6 +51,7 @@ not enough on its own for DSP or UI changes.
 | Post EQ | `--post-eq`, `--post-eq-state`, `--spectrum` |
 | Acoustic sim | `--acoustic-sim`, `--acoustic-auto-off` |
 | Compressor | `--compressor` |
+| Feedbacker | `--feedbacker` |
 | Impersonator | `--impersonator` |
 | Tuner | `--reference`, `--detector` |
 | MIDI | `--midi` |
@@ -117,6 +118,7 @@ PNGs for clipping, overlap and contrast.
 reference reverb-dry reverb-ir reverb-ir-state
 delay-feedback delay-reset delay-ping-pong delay-character
 room chorus-ensemble modulation fx-state preset compressor
+feedbacker
 impersonator acoustic-sim acoustic-auto-off tone-match
 ir-level ir-state post-eq post-eq-state spectrum dry-center
 detector detected-stage pitch pitch-low pitch-robust pitch-blocks

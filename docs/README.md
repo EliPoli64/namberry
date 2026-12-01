@@ -21,8 +21,8 @@ NAMBerry packages all of that into one plugin:
 
 - two NAM captures — one amp, one pedal/preamp,
 - two IRs with one unity-summing Blend knob and per-slot polarity,
-- a pickup shaper, pitch stage, gate, acoustic sim and compressor before the
-  amp,
+- a pickup shaper, pitch stage, gate, acoustic sim, wah/envelope pedals,
+  feedbacker and compressor before the amp,
 - a 3-band pre-EQ, clean boost and 8-band graphical post-EQ around the amp,
 - chorus, flanger, delay, reverb, a two-slot convolution reverb IR pedal and a
   short Room ambience after the cabinet,

@@ -91,8 +91,10 @@ the optional Rubber Band runtime are covered in
 - **Two IRs, one Blend knob** — unity-summing crossfade, per-slot polarity, and
   section bypass.
 - **Complete chain** — tuner, pickup shaper, pitch, gate, acoustic sim,
-  compressor, wah/auto-wah/envelope filter/phaser, pedal, pre-EQ, clean boost,
-  amp, post-EQ, IR, post FX, reverb IR, room, master.
+  wah/auto-wah/envelope filter, feedbacker, phaser, compressor, pedal, pre-EQ,
+  clean boost, amp, post-EQ, IR, post FX, reverb IR, room, master.
+- **Envelope feedbacker** — hold the momentary Hold switch to freeze the current
+  note into a pitch-latched, easing feedback; release it to stop.
 - **Studio-style pitch** — Rubber Band when available, self-contained
   Signalsmith Stretch fallback, capo and drop tune from −12 to +12 semitones.
 - **8-band graphical post-EQ** — draggable nodes, per-band curve types, HPF/LPF
@@ -118,8 +120,10 @@ Input
   → Pitch (capo / drop tune)
   → Noise Gate
   → Acoustic Sim
+  → Wah / Auto-Wah / Envelope Filter
+  → Feedbacker
+  → Phaser
   → Compressor
-  → Wah / Auto-Wah / Envelope Filter / Phaser
   → NAM Pedal / Preamp
   → Pre-Amp EQ
   → Clean Boost

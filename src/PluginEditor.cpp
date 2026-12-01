@@ -1407,8 +1407,10 @@ class Footswitch : public juce::Component
 public:
     Footswitch (APVTS& state, const juce::String& paramId, juce::Colour ledColour,
                 juce::Colour bodyColour = juce::Colour (0xff191430),
-                bool invertState = true)
-        : ledColour_ (ledColour), bodyColour_ (bodyColour), invert_ (invertState)
+                bool invertState = true, bool momentary = false,
+                juce::String caption = {})
+        : ledColour_ (ledColour), bodyColour_ (bodyColour), invert_ (invertState),
+          momentary_ (momentary), caption_ (std::move (caption))
     {
         // Tagged for the editor's MIDI learn menu (right-click).
         getProperties().set ("paramId", paramId);
@@ -1416,9 +1418,28 @@ public:
         addAndMakeVisible (button_);
         button_.setButtonText ({});
         button_.setMouseCursor (juce::MouseCursor::PointingHandCursor);
-        button_.onStateChange = [this] { repaint(); };
 
-        attachment_ = std::make_unique<APVTS::ButtonAttachment> (state, paramId, button_);
+        if (momentary_)
+        {
+            parameter_ = state.getParameter (paramId);
+            button_.setClickingTogglesState (false);
+            button_.onStateChange = [this]
+            {
+                if (parameter_ != nullptr)
+                {
+                    parameter_->beginChangeGesture();
+                    parameter_->setValueNotifyingHost (button_.isDown() ? 1.0f : 0.0f);
+                    parameter_->endChangeGesture();
+                }
+
+                repaint();
+            };
+        }
+        else
+        {
+            button_.onStateChange = [this] { repaint(); };
+            attachment_ = std::make_unique<APVTS::ButtonAttachment> (state, paramId, button_);
+        }
     }
 
     void resized() override
@@ -1430,8 +1451,9 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        const bool on = invert_ ? ! button_.getToggleState()
-                                : button_.getToggleState();
+        const bool on = momentary_
+            ? button_.isDown()
+            : (invert_ ? ! button_.getToggleState() : button_.getToggleState());
 
         // Mapped-to-MIDI indicator, matching ParamControl's badge dot.
         if (static_cast<bool> (getProperties().getWithDefault ("midiMapped", false)))
@@ -1442,7 +1464,16 @@ public:
         }
 
         auto ledArea = getLocalBounds().removeFromTop (26);
-        const auto ledCentre = ledArea.getCentre().toFloat();
+        const auto ledCentre = juce::Point<float> (
+            (float) ledArea.getCentreX(), caption_.isNotEmpty() ? 19.0f : 13.0f);
+
+        if (caption_.isNotEmpty())
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.80f));
+            g.setFont (baumansFont (8.5f));
+            g.drawFittedText (caption_, ledArea.removeFromTop (11),
+                              juce::Justification::centred, 1, 0.8f);
+        }
 
         if (on)
         {
@@ -1487,9 +1518,12 @@ public:
 private:
     InvisibleToggle button_;
     std::unique_ptr<APVTS::ButtonAttachment> attachment_;
+    juce::RangedAudioParameter* parameter_ = nullptr;
     juce::Colour ledColour_;
     juce::Colour bodyColour_;
     bool invert_ = true;
+    bool momentary_ = false;
+    juce::String caption_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Footswitch)
 };
@@ -3116,6 +3150,17 @@ public:
         }
     }
 
+    void setSecondaryFooter (juce::Component* footer, int width = 64)
+    {
+        footerSecondary_ = footer;
+        footerSecondaryWidth_ = width;
+        if (footerSecondary_ != nullptr)
+        {
+            addAndMakeVisible (footerSecondary_);
+            applyUnitTheme (footerSecondary_);
+        }
+    }
+
     void setPreferredHeight (int height) { preferredHeight_ = height; }
     int preferredHeight() const { return preferredHeight_; }
 
@@ -3174,7 +3219,20 @@ public:
             if (footer_ != nullptr)
             {
                 auto footerArea = r.removeFromBottom (footerHeight_);
-                footer_->setBounds (footerArea.withSizeKeepingCentre (footerWidth_, footerHeight_));
+
+                if (footerSecondary_ != nullptr)
+                {
+                    const int gap = 10;
+                    const int total = footerWidth_ + footerSecondaryWidth_ + gap;
+                    auto area = footerArea.withSizeKeepingCentre (total, footerHeight_);
+                    footer_->setBounds (area.removeFromLeft (footerWidth_));
+                    area.removeFromLeft (gap);
+                    footerSecondary_->setBounds (area.removeFromLeft (footerSecondaryWidth_));
+                }
+                else
+                {
+                    footer_->setBounds (footerArea.withSizeKeepingCentre (footerWidth_, footerHeight_));
+                }
             }
 
             const int count = (int) items_.size();
@@ -3573,8 +3631,10 @@ private:
     std::vector<juce::Component*> items_;
     std::vector<RowSpec> rows_;
     juce::Component* footer_ = nullptr;
+    juce::Component* footerSecondary_ = nullptr;
     int footerHeight_ = 0;
     int footerWidth_ = 64;
+    int footerSecondaryWidth_ = 64;
     int preferredHeight_ = 0;
     int itemCellHeight_ = 0;
     bool rowsFirst_ = false;
@@ -4448,9 +4508,11 @@ void NAMBerryEditor::buildUi()
     };
 
     auto makeFootswitch = [this, &state] (const juce::String& id, juce::Colour led,
-                                          juce::Colour body)
+                                          juce::Colour body, bool momentary = false,
+                                          juce::String caption = {})
     {
-        auto fs = std::make_unique<Footswitch> (state, id, led, body);
+        auto fs = std::make_unique<Footswitch> (
+            state, id, led, body, ! momentary, momentary, std::move (caption));
         auto* raw = fs.get();
         ownedControls_.push_back (std::move (fs));
         return raw;
@@ -4608,6 +4670,7 @@ void NAMBerryEditor::buildUi()
     const juce::Colour wahBody       (0xffd4a03c), wahAccent       (0xffffe082);
     const juce::Colour autoWahBody   (0xff3ca0d4), autoWahAccent   (0xff82d4ff);
     const juce::Colour envFilterBody (0xffa03cd4), envFilterAccent (0xffd482ff);
+    const juce::Colour feedbackerBody (0xff3d6b3a), feedbackerAccent (0xff9be15d);
     const juce::Colour boostBody     (0xff2b3038), boostAccent     (0xffc6ff6a);
 
     // 1. Pre FX -------------------------------------------------------------
@@ -4684,7 +4747,8 @@ void NAMBerryEditor::buildUi()
         acoustic->setFooter (makeFootswitch ("acousticSimBypass", acousticAccent, acousticBody), 92);
     }
 
-    if (auto* comp = makePanel (0, "COMP", UnitStyle::Pedal, 2, 164,
+    // Compressor lives on the Boost tab; it runs before the pedal.
+    if (auto* comp = makePanel (2, "COMP", UnitStyle::Pedal, 2, 164,
                                 compBody, compAccent))
     {
         comp->addItem (makeControl ("compThreshold", "Threshold"));
@@ -4762,24 +4826,39 @@ void NAMBerryEditor::buildUi()
         envFilter->setFooter (makeFootswitch ("envFilterBypass", envFilterAccent, envFilterBody), 92);
     }
 
+    if (auto* feedbacker = makePanel (1, "FEEDBACKER", UnitStyle::Pedal, 3, 238,
+                                      feedbackerBody, feedbackerAccent))
+    {
+        feedbacker->addItem (makeControl ("feedbackerSensitivity", "Sensitivity"));
+        feedbacker->addItem (makeControl ("feedbackerSustain", "Sustain"));
+        feedbacker->addItem (makeControl ("feedbackerDuck", "Duck"));
+        feedbacker->addItem (makeControl ("feedbackerHold", "Hold"));
+        feedbacker->addItem (makeControl ("feedbackerBloom", "Bloom"));
+        feedbacker->addItem (makeControl ("feedbackerDrive", "Drive"));
+        feedbacker->addItem (makeControl ("feedbackerTone", "Tone"));
+        feedbacker->addItem (makeControl ("feedbackerMix", "Mix"));
+        feedbacker->setFooter (
+            makeFootswitch ("feedbackerBypass", feedbackerAccent, feedbackerBody,
+                            false, "BYP"), 92);
+        feedbacker->setSecondaryFooter (
+            makeFootswitch ("feedbackerHoldNote", feedbackerAccent, feedbackerBody,
+                            true, "HOLD"), 92);
+    }
+
+    // Phase 90-style: four all-pass stages, one triangle LFO, no feedback.
     if (auto* phaser = makePanel (1, "PHASER", UnitStyle::Pedal, 2, 0,
                                   phaserBody, phaserAccent))
     {
         phaser->addItem (makeControl ("phaserRate", "Rate"));
         phaser->addItem (makeControl ("phaserDepth", "Depth"));
-        phaser->addItem (makeControl ("phaserFeedback", "Feedback"));
-
-        auto* stages = makeControl ("phaserStages", "Stages");
-        stages->setStepSize (4.0);
-        phaser->addItem (stages);
-
         phaser->addItem (makeControl ("phaserMix", "Mix"));
         phaser->setFooter (makeFootswitch ("phaserBypass", phaserAccent, phaserBody), 92);
     }
 
-    // 3. Boost tab (pedal model, pre-EQ and clean gain) ----------------------
-    // PEDAL and PRE-EQ moved here from Pre FX; the global preFxBypass still
-    // gates them with the rest of the pre-amp chain.
+    // 3. Boost tab (compressor, pedal model, pre-EQ and clean gain) ----------
+    // The compressor, pedal and pre-EQ are created above in signal order; the
+    // boostTabBypass gates all four stages without touching their individual
+    // bypass parameters.
 
     if (auto* boost = makePanel (2, "CLEAN BOOST", UnitStyle::Pedal, 1, 120,
                                 boostBody, boostAccent))

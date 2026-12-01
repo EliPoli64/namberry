@@ -140,8 +140,8 @@ gate.
 
 **Files:** `src/acoustic_sim.cpp`, `include/namberry/AcousticSim.h`
 
-**Placement:** after the gate, before the compressor, so it shapes the raw
-pickup before dynamics.
+**Placement:** after the gate, before the wah and compressor, so it shapes the
+raw pickup before dynamics.
 
 **Model:** four fixed modal-EQ curves (Standard, Jumbo, Enhanced, Piezo),
 crossfaded by a smoothed weight vector (20 ms on mode switch). Three parallel
@@ -177,6 +177,9 @@ thread allocates nothing. A knob at 0 must be bit-transparent.
 ## Compressor
 
 **Files:** `src/compressor.cpp`, `include/namberry/Compressor.h`
+
+**Placement:** Boost tab, after the Envelope/Phase pedals and before the NAM
+pedal. `boostTabBypass` gates it along with the pedal, pre-EQ and clean boost.
 
 **Purpose:** feed-forward compressor with optional low-band sidechain.
 
@@ -238,6 +241,50 @@ changing their individual switches.
 
 ---
 
+## Feedbacker
+
+**Files:** `src/feedbacker.cpp`, `include/namberry/Feedbacker.h`
+
+**Placement:** Envelope/Phase tab, after the envelope filter and before the
+phaser. The phaser and the rest of the pre-amp chain therefore sweep and shape
+the sustained note.
+
+**DSP:** manually held feedback loop with an envelope guard.
+
+- The dry input envelope uses a 1 ms attack and 60 ms release.
+- A hysteresis detector enters “playing” above the high threshold and leaves
+  below the low threshold, with a hold time to stop note decay from chattering
+  the loop gain.
+- The feedbacker is **momentary**: while the `HOLD` switch is pressed, the loop
+  gain blooms from `Duck` toward `Sustain` (>1 self-sustains). While HOLD is
+  released, the loop gain stays at `Duck` and the wet path is muted. If you play
+  during a hold, the envelope keeps the loop ducked until the note settles.
+- While HOLD is active, new input stops entering the loop, so the current note
+  is preserved rather than replaced. The wet gate opens over ~100 ms and the wet
+  mix follows the loop gain, so the sustain eases in.
+- A pitch tracker is fed only while the detector says “playing” and HOLD is not
+  pressed. It latches the last confident pitch and freezes the loop delay while
+  held, so the sustain rings at that note. The tracker uses decimated
+  autocorrelation over roughly 45 ms and a 70–1200 Hz range.
+- The loop uses a fractional delay, a one-pole tone lowpass, a DC blocker and
+  `tanh(drive·y)/drive` saturation, so the loop gain is the true gain and the
+  output stays bounded.
+- A tiny noise seed lets the loop bloom. The loop is mono-summed and written to
+  both channels to keep the sustain centred.
+
+**Controls / defaults:** Sensitivity 50 %, Sustain 1.15, Duck 0.35, Hold 120 ms,
+Bloom 900 ms, Drive 4, Tone 3000 Hz, Mix 60 %, momentary HOLD switch, bypass
+(starts bypassed).
+
+**Rule:** bypass resets the loop and tracker state. The public module is
+independent of the tuner; it tracks the signal at its own position, so capo/drop
+tuning does not desynchronise it.
+
+**Test:** `--feedbacker` verifies pitch latching/freezing, the held bloom,
+ease-in, release-to-off, bounded output and bypass passthrough.
+
+---
+
 ## Phaser
 
 **Files:** `src/modulation_effects.cpp`, `include/namberry/ModulationEffects.h`
@@ -245,13 +292,21 @@ changing their individual switches.
 **Placement:** pre-amp, after the envelope filter and before the NAM pedal. It
 used to live in `PostEffects`; the processor now owns it.
 
-**DSP:** cascaded first-order all-pass stages (4, 8 or 12), sine LFO sweeping
-around 600 Hz by up to ±1.5 octaves at full depth, with feedback.
+**DSP:** fixed four-stage first-order all-pass phaser modelled on the script-logo
+MXR Phase 90. One triangle LFO moves every stage's cutoff exponentially between
+100 Hz and 3.5 kHz (scaled by Depth), with a small per-stage spread so the two
+notches do not land on exactly the same frequency. There is no feedback, and the
+wet signal is never boosted above unity.
 
-**Controls / defaults:** Rate 0.05–8 Hz (0.5), Depth 0–100 % (70), Feedback
-0–90 % (30), Stages 4/8/12 (8), Mix 0–50 % (50). Mix has a 2× wet boost.
+**Mix:** plain dry/wet crossfade from 0–100 %. The notches are deepest at 50 %;
+above that the dry signal fades out and the effect becomes mostly phase shift.
 
-**Rule:** bypass resets the all-pass state.
+**Controls / defaults:** Rate 0.05–8 Hz (0.8), Depth 0–100 % (100), Mix 0–100 %
+(50), bypass.
+
+**Rule:** bypass resets the all-pass state. `phaserFeedback` and `phaserStages`
+were removed in state version 17; the phaser is always four stages with no
+feedback.
 
 ---
 

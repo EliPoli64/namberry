@@ -210,12 +210,17 @@ The Acoustic Sim auto-off also bypasses it.
 
 ### Gate
 
+The gate lives on the **Pre FX** tab, after the pitch stage.
+
 - **Threshold**, **Attack**, **Release**, bypass.
 - Default release: **20 ms**.
 
 The gate uses a linked peak detector, so both channels open and close together.
 
 ### Compressor
+
+The compressor lives on the **Boost** tab, after the Envelope/Phase pedals and
+before the NAM pedal. It sets the level the pedal and pre-EQ see.
 
 - **Threshold**, **Ratio**, **Attack**, **Release**, **Makeup**, **Tight**,
   bypass.
@@ -231,8 +236,8 @@ obvious compression without simply lowering the level.
 
 ## Acoustic sim
 
-The **ACOUSTIC** pedal sits between the gate and the compressor. It shapes the
-raw pickup before dynamics.
+The **ACOUSTIC** pedal sits after the gate and before the wah/compressor. It
+shapes the raw pickup before dynamics.
 
 | Control | Meaning |
 |---|---|
@@ -257,8 +262,9 @@ treated as ground truth and clears this bookkeeping.
 
 ## Wah, auto-wah and envelope filter
 
-The **Envelope/Phase** tab contains three resonant-filter pedals plus the
-phaser. They sit after the compressor and before the NAM pedal.
+The **Envelope/Phase** tab contains three resonant-filter pedals, the
+feedbacker and the phaser. They sit after the acoustic sim and before the
+compressor and NAM pedal.
 
 ### Wah
 
@@ -287,13 +293,45 @@ A dynamics-based sweep.
 - **Depth** moves the cutoff around **Freq**.
 - **Q** and **Mix** shape the result.
 
+### Feedbacker
+
+A hold-to-sustain feedback pedal. It stays silent while you play; press and hold
+the **HOLD** switch to freeze the current note into feedback, then release it to
+stop.
+
+| Control | Meaning |
+|---|---|
+| **Sensitivity** | How easily playing is detected (0–100 %, default 50) |
+| **Sustain** | Loop gain while held (1.0–1.5, default 1.15); above 1 it self-sustains |
+| **Duck** | Loop gain while playing during a hold (0–1, default 0.35); lower ducks harder |
+| **Hold** | How long playing stays latched after the input drops (0–500 ms, default 120) |
+| **Bloom** | How slowly the held loop gain rises (50–3000 ms, default 900) |
+| **Drive** | In-loop saturation drive (1–12, default 4) |
+| **Tone** | In-loop lowpass (500–10000 Hz, default 3000) |
+| **Mix** | Dry/wet blend (0–100 %, default 60) |
+| **HOLD switch** | Momentary: press and hold to sustain, release to stop |
+| **Footswitch** | Bypass; starts bypassed |
+
+The feedbacker is not automatic: without **HOLD** pressed, the wet loop stays
+off and your normal guitar tone passes through. While HOLD is held, new input
+stops entering the loop so the current note is preserved. The pitch tracker
+only listens while you are playing and freezes when HOLD is pressed, so the loop
+rings at that note. The wet mix follows the bloom, so the sustain eases in
+gradually. Release HOLD to stop it.
+
 ### Phaser
 
-- **Rate**, **Depth**, **Feedback**, **Stages** (4/8/12) and **Mix** (up to
-  50 %, with a 2× wet boost).
+A four-stage Phase 90-style phaser: four first-order all-pass filters swept by
+one triangle LFO and summed with the dry signal.
+
+- **Rate** sets the LFO speed (0.05–8 Hz, default 0.8).
+- **Depth** sets the sweep width (0–100 %, default 100).
+- **Mix** is a plain dry/wet crossfade: 0 % is dry, 50 % gives the deepest
+  notches, and above 50 % the dry signal fades out toward pure phase shift.
+- Fixed four stages, no feedback. There is no stage selector.
 - Sits after the envelope filter and before the NAM pedal.
 
-All four units have their own bypass footswitch. The whole tab also has a
+All five units have their own bypass footswitch. The whole tab also has a
 right-click section bypass that preserves the individual pedal states.
 
 ---

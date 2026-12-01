@@ -76,7 +76,9 @@ private:
 };
 
 //==============================================================================
-/// Cascaded first-order all-pass phaser with selectable 4/8/12 stages.
+/// Four-stage first-order all-pass phaser modelled on the script-logo MXR
+/// Phase 90: one triangle LFO sweeps the four stages, which are mixed with the
+/// dry signal. There is no feedback; the notches are deepest at 50 % mix.
 class Phaser
 {
 public:
@@ -86,9 +88,7 @@ public:
 
     void setRate (float hz);
     void setDepthPercent (float percent);
-    void setFeedbackPercent (float percent);
     void setMixPercent (float percent);
-    void setStages (int stages);
     void setBypass (bool bypassed)
     {
         if (bypassed && ! bypass_)
@@ -99,25 +99,22 @@ public:
     bool isBypassed() const { return bypass_; }
 
 private:
-    static constexpr int maxStages = 12;
-    static constexpr int coefficientUpdateInterval = 8;
+    static constexpr int kNumStages = 4;
+    static constexpr int kCoefficientUpdateInterval = 16;
+    static constexpr float kMinCutoffHz = 100.0f;
+    static constexpr float kMaxCutoffHz = 3500.0f;
 
-    std::array<juce::dsp::FirstOrderTPTFilter<float>, maxStages> filters_;
-    ModulationLfo lfo_ { ModulationLfo::Waveform::sine };
+    std::array<juce::dsp::FirstOrderTPTFilter<float>, kNumStages> filters_;
+    ModulationLfo lfo_ { ModulationLfo::Waveform::triangle };
 
     juce::SmoothedValue<float> depthSmoothed_;
-    juce::SmoothedValue<float> feedbackSmoothed_;
     juce::SmoothedValue<float> mixSmoothed_;
 
-    std::array<float, 2> lastOutput_ {};
     double sampleRate_ = 44100.0;
-    int activeStages_ = 8;
     int updateCounter_ = 0;
-    bool stageDirty_ = false;
     bool bypass_ = true;
 
-    float depth_ = 0.7f;
-    float feedback_ = 0.3f;
+    float depth_ = 1.0f;
     float mix_ = 0.5f;
 };
 

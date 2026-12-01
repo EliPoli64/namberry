@@ -26,9 +26,9 @@ For user-facing descriptions, see the [user guide](user-guide.md).
 
 | ID | Default | Gates |
 |---|---|---|
-| `preFxBypass` | off | Impersonator, Pitch, Gate, Acoustic Sim, Compressor |
-| `envelopePhaseBypass` | off | Wah, Auto-Wah, Envelope Filter, Phaser |
-| `boostTabBypass` | off | NAM Pedal, Pre-EQ, Clean Boost |
+| `preFxBypass` | off | Impersonator, Pitch, Gate, Acoustic Sim |
+| `envelopePhaseBypass` | off | Wah, Auto-Wah, Envelope Filter, Feedbacker, Phaser |
+| `boostTabBypass` | off | Compressor, NAM Pedal, Pre-EQ, Clean Boost |
 | `postFxBypass` | off | PostEffects and Reverb IR |
 
 `ampBypass`, `irBypass`, `postEqBypass` are the per-tab bypasses for the
@@ -199,16 +199,44 @@ Global Post EQ parameters:
 | `envFilterMix` | float | 0…100 % | 100 |
 | `envFilterBypass` | bool | — | on (bypassed) |
 
-## Phaser
+## Feedbacker
+
+Manually held sustain/feedback loop with latched pitch tracking.
 
 | ID | Type | Range | Default |
 |---|---|---|---|
-| `phaserRate` | float | 0.05…8 Hz | 0.5 |
-| `phaserDepth` | float | 0…100 % | 70 |
-| `phaserFeedback` | float | 0…90 % | 30 |
-| `phaserStages` | float | 4, 8, 12 (step 4) | 8 |
-| `phaserMix` | float | 0…50 % | 50 |
+| `feedbackerSensitivity` | float | 0…100 % | 50 |
+| `feedbackerSustain` | float | 1.0…1.5 | 1.15 |
+| `feedbackerDuck` | float | 0…1 | 0.35 |
+| `feedbackerHold` | float | 0…500 ms | 120 |
+| `feedbackerBloom` | float | 50…3000 ms | 900 |
+| `feedbackerDrive` | float | 1…12 | 4 |
+| `feedbackerTone` | float | 500…10000 Hz | 3000 |
+| `feedbackerMix` | float | 0…100 % | 60 |
+| `feedbackerHoldNote` | bool | — | off |
+| `feedbackerBypass` | bool | — | on (bypassed) |
+
+`feedbackerHoldNote` is the momentary HOLD switch. While it is true, the loop
+blooms and the wet path opens; while it is false, the wet path stays off.
+`feedbackerSustain` is the held loop gain (>1 self-sustains).
+`feedbackerDuck` is the playing loop gain used to duck the loop while HOLD is
+held and you keep playing. `feedbackerSensitivity` raises or lowers both
+envelope thresholds.
+
+## Phaser
+
+Four-stage Phase 90-style all-pass phaser. No feedback and no stage selector.
+
+| ID | Type | Range | Default |
+|---|---|---|---|
+| `phaserRate` | float | 0.05…8 Hz | 0.8 |
+| `phaserDepth` | float | 0…100 % | 100 |
+| `phaserMix` | float | 0…100 % | 50 |
 | `phaserBypass` | bool | — | on (bypassed) |
+
+`phaserMix` is a plain dry/wet crossfade. The notches are deepest at 50 %; above
+that the dry signal fades out and the effect becomes mostly phase shift.
+`phaserFeedback` and `phaserStages` were removed in state version 17.
 
 ## Chorus
 
@@ -289,14 +317,16 @@ constexpr int kChorusStereoStateVersion = 13;
 constexpr int kDelayToneStateVersion = 14;
 constexpr int kWahBoostStateVersion = 15;
 constexpr int kTabBypassStateVersion = 16;
-constexpr int kFxStateVersion = kTabBypassStateVersion;
+constexpr int kPhase90StateVersion = 17;
+constexpr int kFeedbackerStateVersion = 18;
+constexpr int kFxStateVersion = kFeedbackerStateVersion;
 ```
 
 ### Migration history
 
 | Version | Change |
 |---|---|
-| 3 | Narrowed modulation mix controls from 0–100 to 0–50 and rescaled values |
+| 3 | Narrowed the chorus/flanger mix controls from 0–100 to 0–50 and rescaled values |
 | 4 | Replaced the four-slot IR mixer (`irMix*`, `irPan*`, `irPhase*`) with `irBlend` |
 | 5 | Replaced the three-band post-EQ with the eight-band layout |
 | 6 | Added per-band post-EQ curve types, seeded with legacy shapes |
@@ -310,6 +340,8 @@ constexpr int kFxStateVersion = kTabBypassStateVersion;
 | 14 | Added `delayTone` and `delayFuzz` (both 0) |
 | 15 | Added wah/auto-wah/envelope filter, clean boost, and IR polarity parameters |
 | 16 | Added `envelopePhaseBypass` and `boostTabBypass` (both active by default) |
+| 17 | Replaced the selectable-stage/feedback phaser with a fixed four-stage Phase 90 model; removed `phaserFeedback` and `phaserStages` |
+| 18 | Added the Feedbacker (bypassed by default), its envelope/sustain controls, and the momentary HOLD switch |
 
 Rules for a new migration:
 

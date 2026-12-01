@@ -22,8 +22,10 @@ Impersonator
 Pitch
 Noise Gate
 Acoustic Sim
+Wah / Auto-Wah / Envelope Filter
+Feedbacker
+Phaser
 Compressor
-Wah / Auto-Wah / Envelope Filter / Phaser
 NAM Pedal
 Pre-Amp EQ
 Clean Boost
@@ -41,9 +43,9 @@ Master
 
 | Group | Parameter | Gates |
 |---|---|---|
-| Pre FX | `preFxBypass` | Impersonator, Pitch, Gate, Acoustic Sim, Compressor |
-| Envelope/Phase | `envelopePhaseBypass` | Wah, Auto-Wah, Envelope Filter, Phaser |
-| Boost | `boostTabBypass` | NAM Pedal, Pre-EQ, Clean Boost |
+| Pre FX | `preFxBypass` | Impersonator, Pitch, Gate, Acoustic Sim |
+| Envelope/Phase | `envelopePhaseBypass` | Wah, Auto-Wah, Envelope Filter, Feedbacker, Phaser |
+| Boost | `boostTabBypass` | Compressor, NAM Pedal, Pre-EQ, Clean Boost |
 | Post FX | `postFxBypass` | PostEffects and Reverb IR |
 
 Key points:

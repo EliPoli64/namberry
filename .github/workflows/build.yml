@@ -81,7 +81,7 @@ jobs:
             reference reverb-dry reverb-ir reverb-ir-state \
             delay-feedback delay-reset delay-ping-pong delay-character \
             room chorus-ensemble modulation fx-state preset compressor \
-            impersonator acoustic-sim acoustic-auto-off tone-match \
+            feedbacker impersonator acoustic-sim acoustic-auto-off tone-match \
             ir-level ir-state post-eq post-eq-state spectrum dry-center \
             detector detected-stage pitch pitch-low pitch-robust pitch-blocks; do
             echo "==> $mode"
@@ -213,7 +213,7 @@ jobs:
             reference reverb-dry reverb-ir reverb-ir-state \
             delay-feedback delay-reset delay-ping-pong delay-character \
             room chorus-ensemble modulation fx-state preset compressor \
-            impersonator acoustic-sim acoustic-auto-off tone-match \
+            feedbacker impersonator acoustic-sim acoustic-auto-off tone-match \
             ir-level ir-state post-eq post-eq-state spectrum dry-center \
             detector detected-stage pitch pitch-low pitch-robust pitch-blocks; do
             echo "==> $mode"

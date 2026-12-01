@@ -37,9 +37,9 @@ context only.
 
 | Index | Tab | Visual unit |
 |---|---|---|
-| 0 | Pre FX | Pedals: Impersonator, Pitch, Gate, Acoustic Sim, Compressor |
-| 1 | Envelope/Phase | Pedals: Wah, Auto-Wah, Envelope Filter, Phaser |
-| 2 | Boost | Pedal (NAM), pre-EQ rack, clean boost |
+| 0 | Pre FX | Pedals: Impersonator, Pitch, Gate, Acoustic Sim |
+| 1 | Envelope/Phase | Pedals: Wah, Auto-Wah, Envelope Filter, Feedbacker, Phaser |
+| 2 | Boost | Compressor, Pedal (NAM), pre-EQ rack, clean boost |
 | 3 | Amp | Amplifier head with grille and model display |
 | 4 | IR | Brushed-aluminium rack with two IR rows and Blend |
 | 5 | Post EQ | Full-width graphical EQ rack |

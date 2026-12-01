@@ -24,6 +24,7 @@
 #include "namberry/MidiControlMap.h"
 #include "namberry/WahEffects.h"
 #include "namberry/CleanBoost.h"
+#include "namberry/Feedbacker.h"
 
 namespace namberry {
 
@@ -135,6 +136,7 @@ private:
     std::unique_ptr<ManualWah> manualWah_;
     std::unique_ptr<AutoWah> autoWah_;
     std::unique_ptr<EnvelopeFilter> envFilter_;
+    std::unique_ptr<Feedbacker> feedbacker_;
     std::unique_ptr<Phaser> phaser_;
     std::unique_ptr<CleanBoost> cleanBoost_;
 
@@ -246,9 +248,18 @@ private:
         std::atomic<float>* phaserBypass = nullptr;
         std::atomic<float>* phaserRate = nullptr;
         std::atomic<float>* phaserDepth = nullptr;
-        std::atomic<float>* phaserFeedback = nullptr;
-        std::atomic<float>* phaserStages = nullptr;
         std::atomic<float>* phaserMix = nullptr;
+
+        std::atomic<float>* feedbackerBypass = nullptr;
+        std::atomic<float>* feedbackerHoldNote = nullptr;
+        std::atomic<float>* feedbackerSensitivity = nullptr;
+        std::atomic<float>* feedbackerSustain = nullptr;
+        std::atomic<float>* feedbackerDuck = nullptr;
+        std::atomic<float>* feedbackerHold = nullptr;
+        std::atomic<float>* feedbackerBloom = nullptr;
+        std::atomic<float>* feedbackerDrive = nullptr;
+        std::atomic<float>* feedbackerTone = nullptr;
+        std::atomic<float>* feedbackerMix = nullptr;
     };
 
     CachedWahParams wahParams_;

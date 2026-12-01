@@ -15,11 +15,12 @@ Input (stereo)
   ├─ Pitch                      capo / drop tune        preFxBypass gated
   ├─ Noise Gate                 gate                    preFxBypass gated
   ├─ Acoustic Sim               modal body model        preFxBypass gated
-  ├─ Compressor                 dynamics                preFxBypass gated
   ├─ Wah                        manual/MIDI lowpass     envelopePhaseBypass gated
   ├─ Auto-Wah                   LFO lowpass             envelopePhaseBypass gated
   ├─ Envelope Filter            dynamics lowpass        envelopePhaseBypass gated
-  ├─ Phaser                     all-pass cascade        envelopePhaseBypass gated
+  ├─ Feedbacker                 momentary hold loop    envelopePhaseBypass gated
+  ├─ Phaser                     four-stage all-pass    envelopePhaseBypass gated
+  ├─ Compressor                 dynamics                boostTabBypass gated
   ├─ NAM Pedal / Preamp         second NAM model        boostTabBypass gated
   ├─ Pre-Amp EQ                 3-band EQ               boostTabBypass gated
   ├─ Clean Boost                transparent gain        boostTabBypass gated
@@ -38,10 +39,17 @@ signal:
 
 - The tuner analyses the clean input before pitch shifting.
 - The Impersonator shapes the pickup before pitch and dynamics.
-- Pitch runs before the gate/compressor so every downstream stage sees the
-  transposed signal.
-- Acoustic Sim runs before the compressor so it shapes the raw pickup.
-- Wah and envelope pedals run after compression so they hear a consistent level.
+- Pitch runs before the gate, acoustic sim, wah and compressor so every
+  downstream stage sees the transposed signal.
+- Acoustic Sim runs before the wah and compressor so it shapes the raw pickup.
+- Wah and envelope pedals run before the compressor so their sweeps respond to
+  the playing dynamics; the compressor then feeds the pedal and pre-EQ a
+  consistent level.
+- The Feedbacker is momentary: pressing its HOLD switch freezes the current
+  note and blooms the loop, and releasing it turns the wet path off. It runs
+  before the phaser so the sustained note is swept by the phaser and the rest of
+  the pre-amp chain.
+- The compressor lives on the Boost tab and runs before the NAM pedal.
 - The pedal and pre-EQ shape the signal before the amp model.
 - The IR loader and post FX run after the amp and post-EQ.
 - Room runs last so it adds ambience after all musical effects.
@@ -50,9 +58,9 @@ signal:
 
 | Tab | Stages | Section bypass |
 |---|---|---|
-| Pre FX | Impersonator, Pitch, Gate, Acoustic Sim, Compressor | `preFxBypass` |
-| Envelope/Phase | Wah, Auto-Wah, Envelope Filter, Phaser | `envelopePhaseBypass` |
-| Boost | NAM Pedal, Pre-Amp EQ, Clean Boost | `boostTabBypass` |
+| Pre FX | Impersonator, Pitch, Gate, Acoustic Sim | `preFxBypass` |
+| Envelope/Phase | Wah, Auto-Wah, Envelope Filter, Feedbacker, Phaser | `envelopePhaseBypass` |
+| Boost | Compressor, NAM Pedal, Pre-Amp EQ, Clean Boost | `boostTabBypass` |
 | Amp | NAM Amp | `ampBypass` |
 | IR | IR Loader | `irBypass` |
 | Post EQ | Post-Amp EQ | `postEqBypass` |
@@ -63,12 +71,12 @@ shows a red LED.
 
 Important bypass rules:
 
-- **Pre FX** is a group gate for the first five stages. It does not affect the
+- **Pre FX** is a group gate for the first four stages. It does not affect the
   Envelope/Phase or Boost tabs.
 - **Envelope/Phase** and **Boost** have their own group bypasses. Gating the
   group does **not** change the individual pedal bypass values inside it. This
-  is what lets a user keep a wah or pedal configured while temporarily muting
-  the whole group.
+  is what lets a user keep a wah, compressor or pedal configured while
+  temporarily muting the whole group.
 - **Post FX** gates the modulation/delay/reverb block and the separate Reverb IR
   pedal. If `postFxBypass` is on, both are bypassed regardless of their own
   switches.

@@ -93,6 +93,7 @@ target_sources(NAMBerry PRIVATE
     src/midi_control_map.cpp
     src/wah_effects.cpp
     src/clean_boost.cpp
+    src/feedbacker.cpp
 )
 
 target_include_directories(NAMBerry

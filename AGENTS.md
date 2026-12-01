@@ -12,8 +12,8 @@ NAMBerry is a **C++20 / JUCE 8.0.6 audio plugin** for guitar:
 - stereo in / stereo out; MIDI input drives CC parameter control only (no note data)
 - two NAM neural captures: pedal/preamp and amp
 - two IRs crossfaded by one Blend control
-- pitch/capo stage, tuner, gate, acoustic sim, compressor, pre/post EQ,
-  modulation, room, delay, reverb
+- pitch/capo stage, tuner, gate, acoustic sim, feedbacker, compressor,
+  pre/post EQ, modulation, room, delay, reverb
 - hardware-inspired JUCE editor, not a web UI and not Qt/QML
 
 The shipped UI is native JUCE. `docs/plans/qt-qml-ui-exploration.md` is a
@@ -286,8 +286,10 @@ Input
   -> Pitch (capo / drop tune)
   -> Noise Gate
   -> Acoustic Sim
+  -> Wah / Auto-Wah / Envelope Filter
+  -> Feedbacker
+  -> Phaser
   -> Compressor
-  -> Wah / Auto-Wah / Envelope Filter / Phaser
   -> NAM Pedal / Preamp
   -> Pre-Amp EQ
   -> Clean Boost
@@ -391,7 +393,9 @@ constexpr int kPostEqStateVersion = 6;
 constexpr int kDelayToneStateVersion = 14;
 constexpr int kWahBoostStateVersion = 15;
 constexpr int kTabBypassStateVersion = 16;
-constexpr int kFxStateVersion = kTabBypassStateVersion;
+constexpr int kPhase90StateVersion = 17;
+constexpr int kFeedbackerStateVersion = 18;
+constexpr int kFxStateVersion = kFeedbackerStateVersion;
 ```
 
 `getStateInformation()` writes `fxVersion`; `setStateInformation()` runs the

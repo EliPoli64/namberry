@@ -71,6 +71,7 @@ TEST=./build-standalone/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTes
 "$TEST" --fx-state
 "$TEST" --preset
 "$TEST" --compressor
+"$TEST" --feedbacker
 "$TEST" --impersonator
 "$TEST" --acoustic-sim
 "$TEST" --acoustic-auto-off
@@ -120,12 +121,13 @@ The no-argument smoke test uses the dry/effect chain without a NAM model.
 | `--delay-character` | Tone tilt and Fuzz harmonics without runaway level |
 | `--chorus-ensemble` | Centred at 0 % depth, stereo-decorrelated at full depth, 100 % removes dry, bounded wet level, Stereo switch folds to mono |
 | `--room` | Passthrough, short-delay timing, low-feedback decay, stereo decorrelation, dark audible wet, odd blocks, sample-rate robustness, stale-tail clearing |
-| `--modulation` | Finite chorus/flanger/phaser, all phaser stage counts, bypass |
+| `--modulation` | Finite chorus/flanger/four-stage phaser, bypass |
 | `--wah-boost` | Manual wah sweep, auto-wah, envelope filter, +6 dB clean boost, IR polarity inversion |
-| `--tab-bypass` | Envelope/Phase and Boost group bypasses mute their groups, preserve child bypasses, and are independent of `preFxBypass` |
-| `--fx-state` | Old post-FX ranges/defaults, v13 chorus stereo, v14 delay Tone/Fuzz, v15 wah/boost/polarity, v16 tab bypasses |
+| `--tab-bypass` | Envelope/Phase and Boost group bypasses mute their groups (including the Boost-tab compressor), preserve child bypasses, and are independent of `preFxBypass` |
+| `--fx-state` | Old post-FX ranges/defaults, v13 chorus stereo, v14 delay Tone/Fuzz, v15 wah/boost/polarity, v16 tab bypasses, v17 Phase 90 legacy removal, v18 Feedbacker defaults |
 | `--preset` | Preset save/load including amp, cabinet IR and both reverb IR paths |
 | `--compressor` | Gain reduction, automatic makeup, bypass |
+| `--feedbacker` | Pitch latching/freezing, held bloom and ease-in, release-to-off, bounded output, bypass passthrough |
 | `--impersonator` | Both pickup-direction curves, Level, bypass |
 | `--acoustic-sim` | Bypass passthrough, Body/Top/Piezo curves, Level, all modes, click-free changes |
 | `--acoustic-auto-off` | Force-bypass/restore of distortion, EQ, IR and boost; respects manual changes; preset is ground truth |

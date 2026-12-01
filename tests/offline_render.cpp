@@ -2092,21 +2092,19 @@ int runModulationTest()
     bypassAll();
 
     // Phaser was moved out of PostEffects into the pre-amp chain; test it as a
-    // standalone unit so the modulation suite still covers it.
+    // standalone unit so the modulation suite still covers it. It is now a
+    // fixed four-stage Phase 90-style unit with no feedback.
     namberry::Phaser phaser;
     phaser.prepare (spec);
     phaser.setBypass (false);
     phaser.setRate (0.5f);
-    phaser.setDepthPercent (70.0f);
-    phaser.setFeedbackPercent (30.0f);
+    phaser.setDepthPercent (100.0f);
     phaser.setMixPercent (50.0f);
 
     std::pair<bool, float> phaserResult { true, 0.0f };
 
-    for (const int stages : { 4, 8, 12 })
     {
         phaser.reset();
-        phaser.setStages (stages);
 
         float peak = 0.0f;
         bool finite = true;
@@ -2134,8 +2132,8 @@ int runModulationTest()
                 }
         }
 
-        phaserResult.first = phaserResult.first && finite;
-        phaserResult.second = juce::jmax (phaserResult.second, peak);
+        phaserResult.first = finite;
+        phaserResult.second = peak;
     }
 
     bypassAll();
@@ -2146,14 +2144,40 @@ int runModulationTest()
     const bool bypassOk = std::abs (buffer.getSample (0, 0) - 0.5f) < 1.0e-6f
                        && std::abs (buffer.getSample (1, 0) - 0.5f) < 1.0e-6f;
 
+    // At 0 % Mix the Phaser must be a bit-transparent dry pass-through.
+    phaser.setMixPercent (0.0f);
+    phaser.reset();
+    juce::AudioBuffer<float> mixZeroBuffer (2, blockSize);
+
+    for (int i = 0; i < blockSize; ++i)
+    {
+        const float input = 0.2f * static_cast<float> (
+            std::sin (2.0 * juce::MathConstants<double>::pi * 330.0
+                      * static_cast<double> (i) / sampleRate));
+        mixZeroBuffer.setSample (0, i, input);
+        mixZeroBuffer.setSample (1, i, input);
+    }
+
+    const juce::AudioBuffer<float> mixZeroInput (mixZeroBuffer);
+    phaser.processBlock (mixZeroBuffer);
+
+    bool mixZeroOk = true;
+
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < blockSize; ++i)
+            mixZeroOk = mixZeroOk
+                     && std::abs (mixZeroBuffer.getSample (ch, i)
+                                  - mixZeroInput.getSample (ch, i)) < 1.0e-7f;
+
     const bool passed = chorus.first && chorus.second > 1.0e-4f
                      && flanger.first && flanger.second > 1.0e-4f
                      && phaserResult.first && phaserResult.second > 1.0e-4f
-                     && bypassOk;
+                     && bypassOk && mixZeroOk;
 
     std::cout << "modulation chorus=" << chorus.second
               << " flanger=" << flanger.second
               << " phaser=" << phaserResult.second
+              << " mixZero=" << (mixZeroOk ? "yes" : "no")
               << " " << (passed ? "PASS" : "FAIL") << "\n";
 
     return passed ? 0 : 2;
@@ -2220,7 +2244,7 @@ int runFxStateMigrationTest()
     setLegacyValue (state, "roomBypass", 1.0f);
 
     for (const auto* id : { "chorusFeedback", "chorusDelay", "flangerManual",
-                            "phaserFeedback", "phaserStages", "chorusStereo",
+                            "chorusStereo",
                             "delayTone", "delayFuzz",
                             "wahBypass", "wahPosition", "wahQ", "wahMix",
                             "autoWahBypass", "autoWahRate", "autoWahDepth",
@@ -2229,6 +2253,11 @@ int runFxStateMigrationTest()
                             "envFilterDepth", "envFilterFreq", "envFilterQ",
                             "envFilterAttack", "envFilterRelease", "envFilterMode",
                             "envFilterMix", "boostBypass", "boostLevel",
+                            "feedbackerBypass", "feedbackerHoldNote",
+                            "feedbackerSensitivity",
+                            "feedbackerSustain", "feedbackerDuck",
+                            "feedbackerHold", "feedbackerBloom",
+                            "feedbackerDrive", "feedbackerTone", "feedbackerMix",
                             "envelopePhaseBypass", "boostTabBypass",
                             "irInvert0", "irInvert1", "reverbIrLeftInvert",
                             "reverbIrRightInvert" })
@@ -2245,8 +2274,6 @@ int runFxStateMigrationTest()
     const float chorusFeedback = params.getRawParameterValue ("chorusFeedback")->load();
     const float chorusDelay = params.getRawParameterValue ("chorusDelay")->load();
     const float flangerManual = params.getRawParameterValue ("flangerManual")->load();
-    const float phaserFeedback = params.getRawParameterValue ("phaserFeedback")->load();
-    const float phaserStages = params.getRawParameterValue ("phaserStages")->load();
     const float delayFeedback = params.getRawParameterValue ("delayFeedback")->load();
     const float delayPingPong = params.getRawParameterValue ("delayPingPong")->load();
     const float delayTone = params.getRawParameterValue ("delayTone")->load();
@@ -2256,6 +2283,18 @@ int runFxStateMigrationTest()
     const float wahPosition = params.getRawParameterValue ("wahPosition")->load();
     const float autoWahBypass = params.getRawParameterValue ("autoWahBypass")->load();
     const float envFilterBypass = params.getRawParameterValue ("envFilterBypass")->load();
+    const float feedbackerBypass = params.getRawParameterValue ("feedbackerBypass")->load();
+    const float feedbackerHoldNote =
+        params.getRawParameterValue ("feedbackerHoldNote")->load();
+    const float feedbackerSensitivity =
+        params.getRawParameterValue ("feedbackerSensitivity")->load();
+    const float feedbackerSustain = params.getRawParameterValue ("feedbackerSustain")->load();
+    const float feedbackerDuck = params.getRawParameterValue ("feedbackerDuck")->load();
+    const float feedbackerHold = params.getRawParameterValue ("feedbackerHold")->load();
+    const float feedbackerBloom = params.getRawParameterValue ("feedbackerBloom")->load();
+    const float feedbackerDrive = params.getRawParameterValue ("feedbackerDrive")->load();
+    const float feedbackerTone = params.getRawParameterValue ("feedbackerTone")->load();
+    const float feedbackerMix = params.getRawParameterValue ("feedbackerMix")->load();
     const float boostBypass = params.getRawParameterValue ("boostBypass")->load();
     const float boostLevel = params.getRawParameterValue ("boostLevel")->load();
     const float envelopePhaseBypass =
@@ -2275,6 +2314,9 @@ int runFxStateMigrationTest()
      && ! migratedState.getChildWithProperty ("id", "roomBypass").isValid()
      && ! migratedState.getChildWithProperty ("id", "imageWidth").isValid()
      && ! migratedState.getChildWithProperty ("id", "imageMix").isValid();
+    const bool phase90LegacyRemoved =
+        ! migratedState.getChildWithProperty ("id", "phaserFeedback").isValid()
+     && ! migratedState.getChildWithProperty ("id", "phaserStages").isValid();
 
     bool passed = std::abs (chorusMix - 20.0f) < 0.01f
                && std::abs (chorusDepth - 35.0f) < 0.01f
@@ -2284,8 +2326,6 @@ int runFxStateMigrationTest()
                && std::abs (chorusFeedback - 15.0f) < 0.01f
                && std::abs (chorusDelay - 15.0f) < 0.01f
                && std::abs (flangerManual - 2.0f) < 0.01f
-               && std::abs (phaserFeedback - 30.0f) < 0.01f
-               && std::abs (phaserStages - 8.0f) < 0.01f
                && std::abs (delayFeedback - 4.0f) < 0.01f
                && delayPingPong > 0.5f
                && std::abs (delayTone) < 0.01f
@@ -2295,14 +2335,25 @@ int runFxStateMigrationTest()
                && std::abs (wahPosition - 50.0f) < 0.01f
                && autoWahBypass > 0.5f
                && envFilterBypass > 0.5f
+               && feedbackerBypass > 0.5f
+               && feedbackerHoldNote < 0.5f
+               && std::abs (feedbackerSensitivity - 50.0f) < 0.01f
+               && std::abs (feedbackerSustain - 1.15f) < 0.01f
+               && std::abs (feedbackerDuck - 0.35f) < 0.01f
+               && std::abs (feedbackerHold - 120.0f) < 0.01f
+               && std::abs (feedbackerBloom - 900.0f) < 0.01f
+               && std::abs (feedbackerDrive - 4.0f) < 0.01f
+               && std::abs (feedbackerTone - 3000.0f) < 0.01f
+               && std::abs (feedbackerMix - 60.0f) < 0.01f
                && boostBypass < 0.5f
                && std::abs (boostLevel) < 0.01f
                && envelopePhaseBypass < 0.5f
                && boostTabBypass < 0.5f
                && irInvert0 < 0.5f
                && reverbIrLeftInvert < 0.5f
-               && fxVersion == 16
-               && oldRoomsRemoved;
+               && fxVersion == 18
+               && oldRoomsRemoved
+               && phase90LegacyRemoved;
 
     // Without a legacy bypass, the old room mix maps straight to Room.
     auto plainState = params.copyState();
@@ -2365,13 +2416,19 @@ int runFxStateMigrationTest()
               << " flangerFeedback=" << flangerFeedback
               << " phaserDepth=" << phaserDepth
               << " new=" << chorusFeedback << "/" << chorusDelay << "/"
-              << flangerManual << "/" << phaserFeedback << "/" << phaserStages
+              << flangerManual
               << " delayFeedback=" << delayFeedback
               << " pingPong=" << (delayPingPong > 0.5f ? "yes" : "no")
               << " delayTone=" << delayTone << "/" << delayFuzz
               << " roomAmount=" << roomAmount
               << " wah=" << wahBypass << "/" << wahPosition
               << " boost=" << boostBypass << "/" << boostLevel
+              << " feedbacker=" << feedbackerBypass << "/"
+              << feedbackerHoldNote << "/"
+              << feedbackerSensitivity << "/" << feedbackerSustain << "/"
+              << feedbackerDuck << "/" << feedbackerHold << "/"
+              << feedbackerBloom << "/" << feedbackerDrive << "/"
+              << feedbackerTone << "/" << feedbackerMix
               << " tabBypass=" << envelopePhaseBypass << "/" << boostTabBypass
               << " savedTabBypass=" << savedEnvelopePhaseBypass << "/"
               << savedBoostTabBypass
@@ -2380,6 +2437,7 @@ int runFxStateMigrationTest()
               << " plain=" << plainRoomAmount
               << " v7=" << v7RoomAmount
               << " oldRoomsRemoved=" << (oldRoomsRemoved ? "yes" : "no")
+              << " phase90Removed=" << (phase90LegacyRemoved ? "yes" : "no")
               << " v7ImagesRemoved=" << (v7ImagesRemoved ? "yes" : "no")
               << " " << (passed ? "PASS" : "FAIL") << "\n";
 
@@ -2709,7 +2767,7 @@ int runReverbIrStateTest()
                      && std::abs (migratedLeftCutoff - 3.0f) < 1.0e-4f
                      && std::abs (migratedRightCutoff - 3.0f) < 1.0e-4f
                      && std::abs (migratedLevel) < 1.0e-4f
-                     && version == 15
+                     && version == 18
                      && legacyRemoved
                      && keptBypass < 0.5f
                      && std::abs (keptLeft - 0.3f) < 1.0e-4f
@@ -3337,6 +3395,194 @@ int runToneMatchTest()
     return passed ? 0 : 2;
 }
 
+int runFeedbackerTest()
+{
+    constexpr double sampleRate = 48000.0;
+    constexpr int blockSize = 512;
+
+    namberry::Feedbacker feedbacker;
+    juce::dsp::ProcessSpec spec;
+    spec.sampleRate = sampleRate;
+    spec.maximumBlockSize = blockSize;
+    spec.numChannels = 2;
+    feedbacker.prepare (spec);
+    feedbacker.setBypass (false);
+    feedbacker.setSensitivityPercent (50.0f);
+    feedbacker.setSustain (1.25f);
+    feedbacker.setDuck (0.05f);
+    feedbacker.setHoldMs (60.0f);
+    feedbacker.setBloomMs (250.0f);
+    feedbacker.setDrive (4.0f);
+    feedbacker.setToneHz (3000.0f);
+    feedbacker.setMixPercent (100.0f);
+    feedbacker.setHoldNote (false);
+
+    juce::AudioBuffer<float> buffer (2, blockSize);
+    double phase = 0.0;
+    bool finite = true;
+    float peak = 0.0f;
+    double lateEnergy = 0.0;
+    int lateSamples = 0;
+    double earlyEnergy = 0.0;
+    int earlySamples = 0;
+    double releaseEnergy = 0.0;
+    int releaseSamples = 0;
+
+    auto renderBlock = [&] (bool tone, bool countLate, bool countEarly, bool countRelease)
+    {
+        for (int i = 0; i < blockSize; ++i)
+        {
+            const float value = tone
+                ? 0.4f * static_cast<float> (std::sin (phase))
+                : 0.0f;
+            phase += 2.0 * juce::MathConstants<double>::pi * 330.0 / sampleRate;
+            buffer.setSample (0, i, value);
+            buffer.setSample (1, i, value);
+        }
+
+        feedbacker.processBlock (buffer);
+
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < blockSize; ++i)
+            {
+                const float out = buffer.getSample (ch, i);
+                finite = finite && std::isfinite (out);
+                peak = juce::jmax (peak, std::abs (out));
+
+                if (countLate)
+                {
+                    lateEnergy += (double) out * out;
+                    ++lateSamples;
+                }
+
+                if (countEarly)
+                {
+                    earlyEnergy += (double) out * out;
+                    ++earlySamples;
+                }
+
+                if (countRelease)
+                {
+                    releaseEnergy += (double) out * out;
+                    ++releaseSamples;
+                }
+            }
+    };
+
+    // Play long enough for the tracker to latch, then let the note decay.
+    const int playBlocks = (int) (1.0 * sampleRate / blockSize);
+
+    for (int block = 0; block < playBlocks / 2; ++block)
+        renderBlock (true, false, false, false);
+
+    // While playing, the wet loop must be muted so the normal guitar tone is
+    // heard clean. Give the 5 ms gate time to close, then compare a block.
+    juce::AudioBuffer<float> playingBuffer (2, blockSize);
+
+    for (int i = 0; i < blockSize; ++i)
+    {
+        const float value = 0.4f * static_cast<float> (std::sin (phase));
+        phase += 2.0 * juce::MathConstants<double>::pi * 330.0 / sampleRate;
+        playingBuffer.setSample (0, i, value);
+        playingBuffer.setSample (1, i, value);
+    }
+
+    const juce::AudioBuffer<float> playingInput (playingBuffer);
+    feedbacker.processBlock (playingBuffer);
+
+    bool dryWhilePlaying = true;
+
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < blockSize; ++i)
+            dryWhilePlaying = dryWhilePlaying
+                           && std::abs (playingBuffer.getSample (ch, i)
+                                        - playingInput.getSample (ch, i)) < 1.0e-3f;
+
+    for (int block = playBlocks / 2; block < playBlocks; ++block)
+        renderBlock (true, false, false, false);
+
+    const float latchedHz = feedbacker.getTargetFrequencyHz();
+
+    // Press the momentary Hold button, then let the note bloom.
+    feedbacker.setHoldNote (true);
+
+    const int silenceBlocks = (int) (2.0 * sampleRate / blockSize);
+    const int earlySilenceBlocks = (int) (0.2 * sampleRate / blockSize);
+
+    for (int block = 0; block < silenceBlocks; ++block)
+        renderBlock (false,
+                     block >= silenceBlocks - (int) (0.5 * sampleRate / blockSize),
+                     block < earlySilenceBlocks,
+                     false);
+
+    const float lateRms = lateSamples > 0
+        ? (float) std::sqrt (lateEnergy / (double) lateSamples)
+        : 0.0f;
+    const float earlyRms = earlySamples > 0
+        ? (float) std::sqrt (earlyEnergy / (double) earlySamples)
+        : 0.0f;
+    const float frozenHz = feedbacker.getTargetFrequencyHz();
+
+    // Release Hold: the wet path must turn off again.
+    feedbacker.setHoldNote (false);
+    const int releaseBlocks = (int) (0.5 * sampleRate / blockSize);
+
+    for (int block = 0; block < releaseBlocks; ++block)
+        renderBlock (false, false, false, true);
+
+    const float releaseRms = releaseSamples > 0
+        ? (float) std::sqrt (releaseEnergy / (double) releaseSamples)
+        : 0.0f;
+
+    const bool latched = latchedHz > 300.0f && latchedHz < 360.0f;
+    const bool frozen = std::abs (frozenHz - latchedHz) < 1.0f;
+    const bool bloomed = lateRms > 1.0e-3f;
+    const bool bounded = peak < 2.0f;
+    const bool easedIn = earlyRms < lateRms * 0.5f;
+    const bool released = releaseRms < lateRms * 0.1f;
+
+    // Bypass must be an exact passthrough.
+    feedbacker.setBypass (true);
+    juce::AudioBuffer<float> bypassBuffer (2, blockSize);
+    double bypassPhase = 0.0;
+
+    for (int i = 0; i < blockSize; ++i)
+    {
+        const float value = 0.3f * static_cast<float> (std::sin (bypassPhase));
+        bypassPhase += 2.0 * juce::MathConstants<double>::pi * 220.0 / sampleRate;
+        bypassBuffer.setSample (0, i, value);
+        bypassBuffer.setSample (1, i, value);
+    }
+
+    const juce::AudioBuffer<float> bypassInput (bypassBuffer);
+    feedbacker.processBlock (bypassBuffer);
+
+    bool bypassOk = true;
+
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < blockSize; ++i)
+            bypassOk = bypassOk
+                    && std::abs (bypassBuffer.getSample (ch, i)
+                                 - bypassInput.getSample (ch, i)) < 1.0e-7f;
+
+    const bool passed = finite && latched && frozen && bloomed && bounded
+                     && easedIn && released && dryWhilePlaying && bypassOk;
+
+    std::cout << "feedbacker latched=" << latchedHz
+              << " frozen=" << frozenHz
+              << " earlyRms=" << earlyRms
+              << " lateRms=" << lateRms
+              << " releaseRms=" << releaseRms
+              << " peak=" << peak
+              << " easeIn=" << (easedIn ? "yes" : "no")
+              << " released=" << (released ? "yes" : "no")
+              << " cleanWhilePlaying=" << (dryWhilePlaying ? "yes" : "no")
+              << " bypass=" << (bypassOk ? "yes" : "no")
+              << " " << (passed ? "PASS" : "FAIL") << "\n";
+
+    return passed ? 0 : 2;
+}
+
 int runCompressorTest()
 {
     constexpr double sampleRate = 48000.0;
@@ -3453,7 +3699,7 @@ int runPresetTest()
     setParameter ("chorusStereo", 0.0f);
     setParameter ("delayTone", 0.75f);
     setParameter ("delayFuzz", 0.4f);
-    setParameter ("phaserStages", 1.0f);
+    setParameter ("phaserDepth", 0.6f);
     setParameter ("reverbDecay", 0.8f);
     setParameter ("reverbIrBypass", 0.0f);
     setParameter ("reverbIrLeftMix", 0.7f);
@@ -3498,7 +3744,7 @@ int runPresetTest()
         restoredParams.getRawParameterValue ("delayTone")->load();
     const float delayFuzz =
         restoredParams.getRawParameterValue ("delayFuzz")->load();
-    const float phaserStages = restoredParams.getRawParameterValue ("phaserStages")->load();
+    const float phaserDepth = restoredParams.getRawParameterValue ("phaserDepth")->load();
     const float reverbDecay = restoredParams.getRawParameterValue ("reverbDecay")->load();
     const float reverbIrBypass =
         restoredParams.getRawParameterValue ("reverbIrBypass")->load();
@@ -3528,7 +3774,7 @@ int runPresetTest()
                      && chorusStereo < 0.5f
                      && std::abs (delayTone - 50.0f) < 0.01f
                      && std::abs (delayFuzz - 40.0f) < 0.01f
-                     && std::abs (phaserStages - 12.0f) < 0.01f
+                     && std::abs (phaserDepth - 60.0f) < 0.01f
                      && std::abs (reverbDecay - 0.8f) < 0.01f
                      && reverbIrBypass < 0.5f
                      && std::abs (reverbIrLeftMix - 0.7f) < 0.01f
@@ -3545,7 +3791,7 @@ int runPresetTest()
               << " chorusMix=" << chorusMix
               << " chorusStereo=" << chorusStereo
               << " delayTone=" << delayTone << "/" << delayFuzz
-              << " phaserStages=" << phaserStages
+              << " phaserDepth=" << phaserDepth
               << " reverbDecay=" << reverbDecay
               << " reverbIrBypass=" << reverbIrBypass
               << " reverbIrL=" << reverbIrLeftMix
@@ -4430,6 +4676,32 @@ int runTabBypassTest()
     const float boostWithPreFxBypassed = renderRms (220.0f);
     setParam ("preFxBypass", 0.0f);
 
+    // The compressor belongs to the Boost tab and runs before the pedal. A
+    // heavy ratio must reduce the level, boostTabBypass must restore it, and
+    // preFxBypass must not gate it.
+    setParam ("boostBypass", 1.0f);
+    setParam ("compBypass", 0.0f);
+    setFloat ("compThreshold", -40.0f);
+    setFloat ("compRatio", 20.0f);
+    setFloat ("compAttack", 0.1f);
+    setFloat ("compRelease", 100.0f);
+    setFloat ("compMakeup", 0.0f);
+    setParam ("boostTabBypass", 0.0f);
+
+    processor.prepareToPlay (48000.0, 512);
+    const float compActive = renderRms (220.0f);
+
+    setParam ("boostTabBypass", 1.0f);
+    processor.prepareToPlay (48000.0, 512);
+    const float compBypassed = renderRms (220.0f);
+
+    setParam ("boostTabBypass", 0.0f);
+    setParam ("preFxBypass", 1.0f);
+    processor.prepareToPlay (48000.0, 512);
+    const float compWithPreFxBypassed = renderRms (220.0f);
+    setParam ("preFxBypass", 0.0f);
+    setParam ("boostBypass", 0.0f);
+
     // Envelope/Phase tab: a low-pass wah at position 0 should cut 400 Hz
     // heavily, and the tab bypass must restore the dry level.
     setParam ("boostTabBypass", 1.0f);
@@ -4460,6 +4732,8 @@ int runTabBypassTest()
     const bool boostAudioOk = boostActive > boostBypassed * 3.0f;
     const bool boostIndependentOk =
         std::abs (boostWithPreFxBypassed - boostActive) < boostActive * 0.2f;
+    const bool compAudioOk = compBypassed > compActive * 2.0f;
+    const bool compIndependentOk = compWithPreFxBypassed < compBypassed * 0.75f;
     const bool envelopeAudioOk = envelopeBypassed > envelopeActive * 1.5f;
     // If preFxBypass still gated the Envelope/Phase tab, this measurement
     // would match the dry bypass level; it must stay in wah-processed range.
@@ -4469,11 +4743,14 @@ int runTabBypassTest()
         value ("boostBypass") < 0.5f && value ("wahBypass") < 0.5f;
 
     const bool passed = boostAudioOk && boostIndependentOk
+                     && compAudioOk && compIndependentOk
                      && envelopeAudioOk && envelopeIndependentOk
                      && childrenPreserved;
 
     std::cout << "tab bypass boost=" << boostActive << "/" << boostBypassed
               << " boostPreFx=" << boostWithPreFxBypassed
+              << " comp=" << compActive << "/" << compBypassed
+              << " compPreFx=" << compWithPreFxBypassed
               << " envelope=" << envelopeActive << "/" << envelopeBypassed
               << " envelopePreFx=" << envelopeWithPreFxBypassed
               << " childBoost=" << value ("boostBypass")
@@ -4529,6 +4806,9 @@ int main (int argc, char** argv)
 
     if (argc > 1 && juce::String (argv[1]) == "--preset")
         return runPresetTest();
+
+    if (argc > 1 && juce::String (argv[1]) == "--feedbacker")
+        return runFeedbackerTest();
 
     if (argc > 1 && juce::String (argv[1]) == "--compressor")
         return runCompressorTest();

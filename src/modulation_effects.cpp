@@ -174,7 +174,6 @@ void Phaser::prepare (const juce::dsp::ProcessSpec& spec)
     lfo_.prepare (sampleRate_);
 
     depthSmoothed_.reset (sampleRate_, 0.02);
-    feedbackSmoothed_.reset (sampleRate_, 0.02);
     mixSmoothed_.reset (sampleRate_, 0.02);
 
     reset();
@@ -185,13 +184,10 @@ void Phaser::reset()
     for (auto& filter : filters_)
         filter.reset();
 
-    lastOutput_.fill (0.0f);
     lfo_.reset();
     updateCounter_ = 0;
-    stageDirty_ = false;
 
     depthSmoothed_.setCurrentAndTargetValue (depth_);
-    feedbackSmoothed_.setCurrentAndTargetValue (feedback_);
     mixSmoothed_.setCurrentAndTargetValue (mix_);
 }
 
@@ -206,29 +202,10 @@ void Phaser::setDepthPercent (float percent)
     depthSmoothed_.setTargetValue (depth_);
 }
 
-void Phaser::setFeedbackPercent (float percent)
-{
-    feedback_ = juce::jlimit (0.0f, 0.9f, percent * 0.01f);
-    feedbackSmoothed_.setTargetValue (feedback_);
-}
-
 void Phaser::setMixPercent (float percent)
 {
     mix_ = clamp01 (percent * 0.01f);
     mixSmoothed_.setTargetValue (mix_);
-}
-
-void Phaser::setStages (int stages)
-{
-    const int normalized = stages <= 4 ? 4
-                         : stages <= 8 ? 8
-                         : 12;
-
-    if (normalized == activeStages_)
-        return;
-
-    activeStages_ = normalized;
-    stageDirty_ = true;
 }
 
 void Phaser::processBlock (juce::AudioBuffer<float>& buffer)
@@ -242,15 +219,16 @@ void Phaser::processBlock (juce::AudioBuffer<float>& buffer)
     if (numSamples <= 0 || numChannels <= 0)
         return;
 
-    if (stageDirty_)
-    {
-        for (auto& filter : filters_)
-            filter.reset();
+    // Four first-order all-pass stages swept together. The stage spread keeps
+    // the two notches from landing on exactly the same frequency, which is
+    // what gives a real Phase 90 its slightly vocal character.
+    static constexpr std::array<float, kNumStages> stageSpread {
+        0.92f, 1.0f, 1.07f, 1.15f
+    };
 
-        lastOutput_.fill (0.0f);
-        updateCounter_ = 0;
-        stageDirty_ = false;
-    }
+    const float centreHz = std::sqrt (kMinCutoffHz * kMaxCutoffHz);
+    const float halfSpan = 0.5f * std::log (kMaxCutoffHz / kMinCutoffHz);
+    const float maxCutoff = static_cast<float> (sampleRate_) * 0.45f;
 
     for (int sample = 0; sample < numSamples; ++sample)
     {
@@ -258,33 +236,39 @@ void Phaser::processBlock (juce::AudioBuffer<float>& buffer)
 
         if (updateCounter_ == 0)
         {
-            const float lfoValue = lfo_.getValue (0.0f);
-            const float cutoff = 600.0f
-                               * std::pow (2.0f, depth * 1.5f * lfoValue);
+            const float lfoValue = lfo_.getValue (0.0f); // triangle, -1..1
+            const float cutoff = centreHz
+                               * std::exp (lfoValue * depth * halfSpan);
 
-            for (int stage = 0; stage < activeStages_; ++stage)
-                filters_[static_cast<size_t> (stage)].setCutoffFrequency (cutoff);
+            for (int stage = 0; stage < kNumStages; ++stage)
+            {
+                const float frequency =
+                    juce::jlimit (20.0f, maxCutoff,
+                                  cutoff * stageSpread[static_cast<size_t> (stage)]);
+                filters_[static_cast<size_t> (stage)].setCutoffFrequency (frequency);
+            }
         }
 
         lfo_.advance();
 
-        const float feedback = feedbackSmoothed_.getNextValue();
-        const float mix = mixSmoothed_.getNextValue();
+        // Plain dry/wet crossfade. The notches are deepest at 50 %; above
+        // that the dry signal fades out and the effect becomes mostly phase
+        // shift, which is nearly inaudible at 100 %.
+        const float wetGain = mixSmoothed_.getNextValue();
+        const float dryGain = 1.0f - wetGain;
 
         for (int channel = 0; channel < numChannels; ++channel)
         {
             const float dry = buffer.getSample (channel, sample);
-            float wet = dry + feedback * lastOutput_[static_cast<size_t> (channel)];
+            float wet = dry;
 
-            for (int stage = 0; stage < activeStages_; ++stage)
-                wet = filters_[static_cast<size_t> (stage)].processSample (channel, wet);
+            for (auto& filter : filters_)
+                wet = filter.processSample (channel, wet);
 
-            lastOutput_[static_cast<size_t> (channel)] = wet;
-            buffer.setSample (channel, sample,
-                              dry * (1.0f - mix) + wet * mix * kModWetGain);
+            buffer.setSample (channel, sample, dry * dryGain + wet * wetGain);
         }
 
-        updateCounter_ = (updateCounter_ + 1) % coefficientUpdateInterval;
+        updateCounter_ = (updateCounter_ + 1) % kCoefficientUpdateInterval;
     }
 }
 

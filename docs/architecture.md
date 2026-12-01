@@ -32,6 +32,7 @@ src/
   multi_band_eq.cpp         three-band Pre-EQ
   clean_boost.cpp           transparent post-pre-EQ gain
   wah_effects.cpp           manual/MIDI wah, auto-wah, envelope filter
+  feedbacker.cpp            momentary hold feedback/sustain loop
   post_amp_eq.cpp           eight-band Post-EQ
   signal_spectrum.cpp       lock-free spectrum tap
   ir_loader.cpp             two cabinet IRs + Blend + polarity
