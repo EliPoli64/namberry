@@ -37,6 +37,7 @@ PURGE=0
 SHELL_MODE=0
 CONTAINER=""
 RUN_DIR=""
+PRE_HEAD=""
 
 usage() {
     awk 'NR == 1 { next }
@@ -188,6 +189,7 @@ else
 fi
 
 if git -C "${ROOT}" rev-parse --git-dir >/dev/null 2>&1; then
+    PRE_HEAD="$(git -C "${ROOT}" rev-parse HEAD)"
     local_dirty="$(git -C "${ROOT}" status --porcelain | wc -l | tr -d ' ')"
     info "commit:      $(git -C "${ROOT}" rev-parse --short HEAD) (${local_dirty} uncommitted file(s))"
     if [[ "${local_dirty}" != "0" ]]; then
@@ -323,11 +325,11 @@ verify_run() {
         warn "sha256sum not available; skipped host-side checksum verification"
     fi
 
-    if git -C "${ROOT}" rev-parse --git-dir >/dev/null 2>&1; then
+    if [[ -n "${PRE_HEAD}" ]]; then
         local checked
         checked="$(sed -n 's/^commit=//p' "${manifest}")"
-        [[ "${checked}" == "$(git -C "${ROOT}" rev-parse HEAD)" ]] \
-            || die "container tested commit ${checked}, not local HEAD"
+        [[ "${checked}" == "${PRE_HEAD}" ]] \
+            || die "container tested ${checked}, but the run started at ${PRE_HEAD}"
     fi
 
     local modes snapshots
@@ -345,6 +347,13 @@ verify_run
 step "Result"
 info "PASS — the Linux CI job succeeds with this working tree."
 sed -n '1,10p' "${RUN_DIR}/out/manifest.txt" | sed 's/^/    /'
+if [[ -n "${PRE_HEAD}" ]]; then
+    POST_HEAD="$(git -C "${ROOT}" rev-parse HEAD)"
+    if [[ "${POST_HEAD}" != "${PRE_HEAD}" ]]; then
+        warn "HEAD moved during the run (${PRE_HEAD:0:8} -> ${POST_HEAD:0:8})."
+        warn "These results describe the tree as it was when the run started; rerun to validate the new commit."
+    fi
+fi
 info "Artefacts: ${RUN_DIR}/out"
 if (( KEEP )); then
     info "Kept for inspection (--keep)."

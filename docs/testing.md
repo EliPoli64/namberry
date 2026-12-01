@@ -287,7 +287,8 @@ In addition to the workflow's checks, the driver asserts:
 - the expected 9 snapshots are non-empty;
 - both release archives contain the expected binary and `SHA256SUMS.txt`
   verifies;
-- the commit the container tested is the local `HEAD`.
+- the container reports the same `HEAD` the run started from (if you commit
+  during a run, it warns and asks you to rerun).
 
 The offline mode lists in the workflow and in `scripts/ci-docker-run.sh` are
 compared before the build starts, so a CI change cannot silently drift from the

@@ -18,7 +18,7 @@ FROM ubuntu:${UBUNTU_VERSION}
 
 LABEL org.opencontainers.image.title="NAMBerry CI" \
       org.opencontainers.image.description="Linux build/test environment for NAMBerry, mirroring .github/workflows/build.yml" \
-      org.opencontainers.image.source="https://github.com/elipoli/NAMBerry" \
+      org.opencontainers.image.source="https://github.com/EliPoli64/namberry" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later"
 
 # Keep this list identical to the "Install Linux build dependencies" step in
