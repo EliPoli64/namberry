@@ -49,6 +49,18 @@ with the Visual Studio generator or adjust the preset.
 `.github/workflows/build.yml` runs on every branch push and on
 `workflow_dispatch`.
 
+To run the Linux job before pushing, use the container replica:
+
+```bash
+./scripts/ci-docker.sh
+```
+
+It builds `Dockerfile` (Ubuntu 24.04 plus the workflow's packages and pinned
+dependencies), replays `build-linux` step for step, verifies the artefacts,
+then removes the container. `--keep` preserves the log and artefacts, `--shell`
+opens the image, and `--purge` removes the image, cache volume and leftovers.
+See [Testing](testing.md#reproduce-the-linux-ci-job-locally).
+
 ### `build-linux`
 
 Runs on `ubuntu-latest` with a 60-minute timeout:

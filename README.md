@@ -179,6 +179,17 @@ cmake --build build-standalone --target NAMBerryOfflineTest NAMBerryUiSnapshot -
 The full mode list, expected output, and headless/Xvfb setup are in
 [docs/testing.md](docs/testing.md).
 
+To reproduce the GitHub Actions Linux job (build, every offline mode, the
+Stretch pitch pass, UI snapshots and release packaging) before pushing:
+
+```bash
+./scripts/ci-docker.sh
+```
+
+It needs Docker or Podman; the first run builds the image. `--keep` keeps the
+log and artefacts, `--purge` removes the image and build cache. See
+[docs/testing.md](docs/testing.md#reproduce-the-linux-ci-job-locally).
+
 ---
 
 ## Licence

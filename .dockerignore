@@ -1,0 +1,7 @@
+# The image only needs the CI entry point. Sources are bind-mounted at run time,
+# so the build context stays tiny even though JUCE/, deps/ and build trees live
+# in the working copy.
+*
+!scripts/
+scripts/*
+!scripts/ci-docker-run.sh

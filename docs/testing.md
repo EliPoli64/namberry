@@ -255,3 +255,50 @@ Linux release.
 3. Use `/tmp/opencode` for scratch files.
 4. Add the mode to the CI list if it should gate releases.
 5. Document it in this file and in the [development](development.md) checklist.
+
+---
+
+## Reproduce the Linux CI job locally
+
+`scripts/ci-docker.sh` runs the `build-linux` job in a container built from the
+repository `Dockerfile`, so a push is not the first place the full pipeline
+runs. The image pins Ubuntu 24.04 (the current `ubuntu-latest`), installs the
+same packages and bakes in the same JUCE 8.0.6 / `deps/` checkouts. The
+repository is mounted read-only; sources are staged into a throwaway workspace,
+so a run never touches the working tree or its build directories.
+
+```bash
+./scripts/ci-docker.sh            # run, verify, then remove the container and artefacts
+./scripts/ci-docker.sh --keep     # keep the log, dist/ and ui-snapshots/ for inspection
+./scripts/ci-docker.sh --shell    # drop into the CI image for debugging
+./scripts/ci-docker.sh --fresh    # discard the build cache and rebuild the image
+./scripts/ci-docker.sh --purge    # remove the image, cache volume, containers and artefacts
+```
+
+The run is the workflow, step for step: configure `build/`, build Standalone,
+VST3, offline test and UI snapshot, run the smoke test plus the 31 offline
+modes, rerun the pitch modes with `NAMBERRY_PITCH_ENGINE=stretch`, reject SVG
+`<text>`, render the UI snapshots under Xvfb, and build the release archives.
+
+In addition to the workflow's checks, the driver asserts:
+
+- the container exited 0 and its manifest reports `CI_RESULT=PASS`;
+- the standalone binary, VST3 bundle, offline test and snapshot tool exist;
+- the expected 9 snapshots are non-empty;
+- both release archives contain the expected binary and `SHA256SUMS.txt`
+  verifies;
+- the commit the container tested is the local `HEAD`.
+
+The offline mode lists in the workflow and in `scripts/ci-docker-run.sh` are
+compared before the build starts, so a CI change cannot silently drift from the
+local replica.
+
+The first image build needs network access. After that the dependencies are
+inside the image. The CMake build tree lives in the `namberry-ci-build-cache`
+Docker volume and is reused between runs; `--fresh` (or `--purge`) removes it.
+Successful runs delete their container and artefacts; failed runs keep both and
+print the log path and `docker logs`/`docker cp` commands.
+
+Override the engine or names with `CONTAINER_ENGINE`, `NAMERRY_CI_IMAGE`,
+`NAMERRY_CI_TAG`, `NAMERRY_CI_CACHE_VOLUME` or `NAMERRY_CI_TMP`. `podman` works
+as the engine.
