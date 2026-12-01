@@ -16,10 +16,12 @@ NAMBerry is a **C++20 / JUCE 8.0.6 audio plugin** for guitar:
   modulation, room, delay, reverb
 - hardware-inspired JUCE editor, not a web UI and not Qt/QML
 
-The shipped UI is native JUCE. `ui-spec.md` is a historical Qt/QML exploration;
-do not use it as an implementation guide. `spec.md` is the product/DSP
-specification. `README.md` is the user-facing manual. `fx-spec.md` and
-`post-eq-8band-plan.md` are feature plans.
+The shipped UI is native JUCE. `docs/plans/qt-qml-ui-exploration.md` is a
+historical Qt/QML exploration; do not use it as an implementation guide.
+`docs/signal-chain.md` and `docs/dsp-modules.md` describe current behavior;
+`docs/plans/product-spec.md` and `docs/plans/fx-spec.md` are historical design
+records. `README.md` is the short project overview and quick start;
+`docs/user-guide.md` is the user-facing manual.
 
 ## 2. Non-negotiable rules
 
@@ -30,9 +32,9 @@ specification. `README.md` is the user-facing manual. `fx-spec.md` and
    dependency only when the user asks.
 3. **Never break the audio thread.** No new allocation, freeing, locks, file
    I/O, logging, `setLatencySamples()`, or message-loop calls inside
-   `processBlock` / DSP `processBlock` methods. The existing Post EQ loop builds
-   parameter-ID `juce::String`s on the audio thread; do not add more work like
-   that, and prefer caching parameter pointers if you refactor that area.
+   `processBlock` / DSP `processBlock` methods. The Post EQ, Post FX, wah and
+   boost sections already cache raw parameter pointers; follow that pattern and
+   keep parameter-ID `juce::String`s off the audio thread.
 4. **Never casually change parameter IDs or state layout.** Existing DAW
    sessions and presets depend on them. Add migrations for every incompatible
    state change.
@@ -42,7 +44,8 @@ specification. `README.md` is the user-facing manual. `fx-spec.md` and
 6. **Build and test before reporting success.** A compile is not enough for
    DSP or UI changes.
 7. **Update documentation when behavior, parameters, controls, or build steps
-   change.** Update `README.md` for users and `spec.md` for behavior/DSP.
+   change.** Update `docs/user-guide.md` for users, `docs/signal-chain.md` for
+   routing, `docs/parameters.md` for state, and `docs/dsp-modules.md` for DSP.
 8. **Do not add generated artifacts, models, IRs, screenshots, build trees, or
    copied binaries to git.** `.gitignore` already excludes the important ones.
 
@@ -85,6 +88,10 @@ include/namberry/           public DSP module headers (#pragma once)
 tests/offline_render.cpp    offline DSP / state / persistence tests
 tests/ui_snapshot.cpp       headless PNG snapshots + UI interaction checks
 
+docs/                       user, installer, developer and reference guides
+docs/plans/                 historical product/UI/FX design records
+skills/                     task-focused playbooks for AI agents
+
 JUCE/                       ignored, required locally
 deps/                       ignored, required locally
 NAMberry                    ignored ready-to-run standalone binary
@@ -96,7 +103,7 @@ and private UI components normally live in an anonymous namespace in the `.cpp`.
 ## 4. Environment and build
 
 The project builds with CMake 3.22+ and a C++20 compiler. `JUCE/` and `deps/`
-must be present locally. On a fresh clone, follow `README.md` → Building to
+must be present locally. On a fresh clone, follow `docs/installation.md` to
 clone them; do not vendor them into git.
 
 ### Recommended commands
@@ -362,7 +369,8 @@ When adding a parameter:
 2. Wire it into `processBlock` (or the relevant module).
 3. Add the UI control / APVTS attachment.
 4. Add or update tests.
-5. Update `README.md`, `spec.md`, and any relevant plan/spec document.
+5. Update `docs/user-guide.md` and the relevant `docs/` reference (and any
+   relevant plan) for behavior, parameters or controls.
 6. Add a state migration if the new parameter replaces or changes existing
    state.
 
@@ -439,8 +447,9 @@ Guidelines:
 - The Post EQ is a special full-width graphical panel with draggable nodes,
   HPF/LPF handles, a response curve, and a focused-band Boost/Q knob pair.
   Preserve its interaction model and its test coverage.
-- `ui-spec.md` is historical; update it only to clarify current UI behavior or
-  to retain the design record. Do not port its QML sketches.
+- `docs/plans/qt-qml-ui-exploration.md` is historical; update it only to clarify
+  current UI behavior or to retain the design record. Do not port its QML
+  sketches. Current UI behavior belongs in `docs/ui.md`.
 
 ## 8. Adding features: checklist
 
@@ -464,7 +473,8 @@ For a normal feature:
    changed.
 10. Build VST3 and standalone. Keep the root `./NAMberry` copy current when
     using the standalone script.
-11. Update `README.md`, `spec.md`, and `ui-spec.md` / feature plan as needed.
+11. Update `docs/user-guide.md`, the relevant `docs/` reference, and
+    `docs/plans/` only if the design record changed.
 12. Report what changed, what passed, and any remaining risk. Do not commit.
 
 ## 9. Coding style
@@ -515,11 +525,22 @@ For a normal feature:
 
 ## 12. Current documentation ownership
 
-- `README.md`: user-facing controls, build instructions, test commands,
-  limitations.
-- `spec.md`: signal flow, parameters, DSP behavior, migration rules.
-- `ui-spec.md`: historical UI design plus the current JUCE UI notes.
-- `fx-spec.md`: modulation FX implementation plan.
-- `post-eq-8band-plan.md`: Post EQ implementation/test plan.
+- `README.md`: short project overview, quick start, feature highlights, links.
+- `docs/installation.md`: download, build, install, first run, troubleshooting.
+- `docs/user-guide.md`: user-facing controls, workflows, limitations.
+- `docs/signal-chain.md`: signal flow, tabs, bypass and routing invariants.
+- `docs/architecture.md`: source map, class structure, threads, module rules.
+- `docs/dsp-modules.md`: per-module DSP behavior.
+- `docs/parameters.md`: parameter IDs, ranges, defaults, state/migration rules.
+- `docs/ui.md`: current editor layout, interaction, stable component names.
+- `docs/testing.md`: offline test modes, UI snapshots, CI matrix.
+- `docs/build-and-release.md`: CI, releases, packaging, platform notes.
+- `docs/development.md`: coding style, feature/parameter checklists, debugging.
+- `docs/licensing.md`: project and third-party licence terms.
+- `docs/plans/`: historical product/UI/FX design records; not implementation
+  guides.
+- `skills/`: task-focused playbooks for AI agents.
 
-If a behavior or control changes, update the first two at minimum.
+If behavior or a control changes, update `docs/user-guide.md` and the relevant
+developer reference (`docs/signal-chain.md`, `docs/parameters.md`,
+`docs/dsp-modules.md` or `docs/ui.md`) at minimum.

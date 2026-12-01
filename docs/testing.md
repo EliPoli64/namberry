@@ -1,0 +1,255 @@
+# Testing
+
+NAMBerry has two console test tools:
+
+- `NAMBerryOfflineTest` — DSP, state migration, detection and persistence
+  checks.
+- `NAMBerryUiSnapshot` — headless PNG snapshots plus UI interaction checks.
+
+Both link against the real plugin target, so they construct the real processor
+and editor. There is no separate test framework; each mode prints `PASS`/`FAIL`
+and returns a nonzero exit code on failure.
+
+**Do not ignore a failing mode because another mode passes.**
+
+---
+
+## Build the tools
+
+If you use the helper scripts, configure `build-standalone/` first:
+
+```bash
+./scripts/build-standalone.sh
+cmake --build build-standalone --target \
+  NAMBerryOfflineTest NAMBerryUiSnapshot -j"$(nproc)"
+```
+
+Or with the direct `build/` tree that CI uses:
+
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target \
+  NAMBerryOfflineTest NAMBerryUiSnapshot -j"$(nproc)"
+```
+
+Binaries:
+
+```bash
+# build-standalone tree
+./build-standalone/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTest
+./build-standalone/NAMBerryUiSnapshot_artefacts/Release/NAMBerryUiSnapshot
+
+# build tree
+./build/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTest
+./build/NAMBerryUiSnapshot_artefacts/Release/NAMBerryUiSnapshot
+```
+
+---
+
+## Offline DSP tests
+
+Set `TEST` to the binary path, then run the smoke test and the modes relevant
+to your change:
+
+```bash
+TEST=./build-standalone/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTest
+
+"$TEST"                 # no-argument dry/effect-chain smoke test
+"$TEST" --reference
+"$TEST" --reverb-dry
+"$TEST" --reverb-ir
+"$TEST" --reverb-ir-state
+"$TEST" --delay-feedback
+"$TEST" --delay-reset
+"$TEST" --delay-ping-pong
+"$TEST" --delay-character
+"$TEST" --chorus-ensemble
+"$TEST" --room
+"$TEST" --modulation
+"$TEST" --wah-boost
+"$TEST" --tab-bypass
+"$TEST" --fx-state
+"$TEST" --preset
+"$TEST" --compressor
+"$TEST" --impersonator
+"$TEST" --acoustic-sim
+"$TEST" --acoustic-auto-off
+"$TEST" --tone-match
+"$TEST" --midi
+"$TEST" --ir-level
+"$TEST" --ir-state
+"$TEST" --post-eq
+"$TEST" --post-eq-state
+"$TEST" --spectrum
+"$TEST" --dry-center
+"$TEST" --detector
+"$TEST" --detected-stage
+"$TEST" --pitch
+"$TEST" --pitch-low
+"$TEST" --pitch-robust
+"$TEST" --pitch-blocks
+```
+
+Fixture/diagnostic modes:
+
+```bash
+"$TEST" --persist    # hardcoded local model/IR paths; prints SKIP and exits 0 if missing
+"$TEST" --dirs       # creates /tmp/opencode directories and prints them
+```
+
+Full chain with a model:
+
+```bash
+"$TEST" /path/to/model.nam
+```
+
+The no-argument smoke test uses the dry/effect chain without a NAM model.
+
+### What each mode covers
+
+| Mode | Coverage |
+|---|---|
+| *(none)* | Dry/effect-chain smoke test |
+| `--reference` | 432/440 Hz tuner reference behavior |
+| `--reverb-dry` | Reverb does not boost the dry signal |
+| `--reverb-ir` | Passthrough with no IR/bypass/0 % Mix; 100 % removes dry; independent slot Mix; local Master; Cutoff trims a late tap; per-slot metadata; oversized blocks |
+| `--reverb-ir-state` | v12 migration to slot Mix/Cutoff/Level and state round-trip |
+| `--delay-feedback` | One repeat at 0, long tail at 10 |
+| `--delay-reset` | Delay tail discarded on bypass |
+| `--delay-ping-pong` | Alternating L/R echoes, feedback repeats, centred Mono |
+| `--delay-character` | Tone tilt and Fuzz harmonics without runaway level |
+| `--chorus-ensemble` | Centred at 0 % depth, stereo-decorrelated at full depth, 100 % removes dry, bounded wet level, Stereo switch folds to mono |
+| `--room` | Passthrough, short-delay timing, low-feedback decay, stereo decorrelation, dark audible wet, odd blocks, sample-rate robustness, stale-tail clearing |
+| `--modulation` | Finite chorus/flanger/phaser, all phaser stage counts, bypass |
+| `--wah-boost` | Manual wah sweep, auto-wah, envelope filter, +6 dB clean boost, IR polarity inversion |
+| `--tab-bypass` | Envelope/Phase and Boost group bypasses mute their groups, preserve child bypasses, and are independent of `preFxBypass` |
+| `--fx-state` | Old post-FX ranges/defaults, v13 chorus stereo, v14 delay Tone/Fuzz, v15 wah/boost/polarity, v16 tab bypasses |
+| `--preset` | Preset save/load including amp, cabinet IR and both reverb IR paths |
+| `--compressor` | Gain reduction, automatic makeup, bypass |
+| `--impersonator` | Both pickup-direction curves, Level, bypass |
+| `--acoustic-sim` | Bypass passthrough, Body/Top/Piezo curves, Level, all modes, click-free changes |
+| `--acoustic-auto-off` | Force-bypass/restore of distortion, EQ, IR and boost; respects manual changes; preset is ground truth |
+| `--tone-match` | Tone Match keeps the source brighter than a natural detune |
+| `--midi` | Learn/bind/apply, 0–127 scaling, bool thresholds, one-to-one remapping, unmap, learn cancel, settings persistence, serialization |
+| `--ir-level` | Unity across Blend (0, 0.25, 0.5, 1) and dry passthrough with no IR |
+| `--ir-state` | Legacy four-slot IR → `irBlend` migration |
+| `--post-eq` | 8-band boost/cut, per-band types, HPF/LPF attenuation, bypass passthrough, shared response |
+| `--post-eq-state` | v5 three-band → eight-band and v6 curve-type migrations |
+| `--spectrum` | 1 kHz tone lands in the right bin at the expected level and decays |
+| `--dry-center` | Both channels identical when fully dry |
+| `--detector` | Pitch detection across 82.41–440 Hz |
+| `--detected-stage` | Detector → Stretch pitch stage |
+| `--pitch` | Pitch accuracy and dry/bypass behavior |
+| `--pitch-low` | Low-note tracking at guitar low E and drop tuning |
+| `--pitch-robust` | Sample-rate and randomized host-block robustness in both quality modes |
+| `--pitch-blocks` | Stretch at 128, 192, 256 and 512-sample host blocks |
+| `--persist` | Restore selected amp, pedal and IR paths; skips if local fixtures are missing |
+| `--dirs` | Set the amp, pedal and IR root directories |
+| `<model.nam>` | Full processor with a NAM model |
+
+---
+
+## Pitch engine selection
+
+The pitch stage picks Rubber Band when its runtime library is installed and the
+Signalsmith Stretch fallback otherwise, so reported numbers depend on the
+machine. Force an engine with `NAMBERRY_PITCH_ENGINE`:
+
+```bash
+# Always exercise the fallback that ships without Rubber Band
+NAMBERRY_PITCH_ENGINE=stretch "$TEST" --pitch-robust
+
+# Force the optional runtime engine (falls back to Stretch when missing)
+NAMBERRY_PITCH_ENGINE=rubberband "$TEST" --pitch-robust
+```
+
+The pitch modes print `engine=RubberBand` or `engine=Stretch`. CI runs the pitch
+modes a second time with the Stretch fallback forced.
+
+---
+
+## Settings isolation
+
+Tests that construct `NAMBerryProcessor` write to the per-user settings file by
+default. Set `NAMBERRY_SETTINGS_FILE` to a scratch path first:
+
+```bash
+export NAMBERRY_SETTINGS_FILE=/tmp/opencode/namberry-test.settings
+```
+
+The `--midi` mode already does this internally. Do not “fix” a test by committing fixtures; use a temporary file
+under `/tmp/opencode`, or report the skip.
+
+---
+
+## UI snapshots
+
+Run under a 24-bit virtual screen when headless:
+
+```bash
+xvfb-run -a -s "-screen 0 1280x800x24" \
+  ./build-standalone/NAMBerryUiSnapshot_artefacts/Release/NAMBerryUiSnapshot \
+  /tmp/opencode/namberry-ui
+```
+
+Writes:
+
+```
+pre-fx.png
+envelope-phase.png
+boost.png
+amp.png
+ir.png
+post-eq.png
+post-fx.png
+browser.png
+browser-ir.png
+```
+
+The run also performs interaction checks:
+
+- verifies the editor opens on the Amp tab,
+- verifies no tab overflows the default viewport,
+- clicks the IR polarity toggle,
+- opens the amp and IR folder popups,
+- exercises the Post EQ drag, wheel-Q, double-click disable/re-enable, the
+  focused-band Boost/Q knobs and the curve-type switch,
+- right-clicks the grouped Envelope/Phase and Boost tabs to verify child
+  bypasses are preserved.
+
+If you change layout geometry or component names, update
+`tests/ui_snapshot.cpp` and rerun.
+
+---
+
+## CI
+
+`.github/workflows/build.yml` runs on every branch push and on
+`workflow_dispatch`.
+
+### Linux job (`ubuntu-latest`)
+
+1. Installs the build packages, `zip` and `xvfb`.
+2. Clones JUCE 8.0.6 and the three `deps/` modules.
+3. Configures `build/` with `-DCMAKE_BUILD_TYPE=Release`.
+4. Builds Standalone, VST3, offline test and UI snapshot.
+5. Runs the smoke test and the deterministic mode list.
+6. Reruns the pitch modes with `NAMBERRY_PITCH_ENGINE=stretch`.
+7. Rejects SVG `<text>` in `src/*.svg`.
+8. Runs the UI snapshot under Xvfb and uploads the PNGs.
+9. Packages the Linux release assets and publishes them (see
+   [Build and release](build-and-release.md)).
+
+### Portability matrix (`windows-latest`, `macos-latest`)
+
+Builds Standalone, VST3 and the offline test, then runs the same offline DSP
+mode list and the Stretch pitch pass. Failures are visible but do not gate the
+Linux release.
+
+### When adding a test
+
+1. Add a new mode to `tests/offline_render.cpp` with a unique flag.
+2. Make it deterministic. Avoid wall-clock timing and unseeded randomness.
+3. Use `/tmp/opencode` for scratch files.
+4. Add the mode to the CI list if it should gate releases.
+5. Document it in this file and in the [development](development.md) checklist.

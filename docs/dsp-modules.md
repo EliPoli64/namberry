@@ -1,0 +1,533 @@
+# DSP modules
+
+Reference for every signal-chain module: placement, controls, implementation,
+and the invariants that make it safe. For the routing overview see
+[Signal chain](signal-chain.md); for parameter IDs and ranges see
+[Parameters](parameters.md).
+
+---
+
+## NAM model loader
+
+**Files:** `src/nam_model_loader.cpp`, `include/namberry/NamModelLoader.h`
+
+**Used twice:** `namModel_` (amp) and `namPedal_` (pedal/preamp). Both wrap
+`NeuralAudio::NeuralModel` and are loaded independently.
+
+**Why mono:** NAM models are mono and stateful. Each loader sums all input
+channels to mono, runs one model instance, applies the tone stack, then copies
+the result to every output channel. Running one model per channel produces
+different state and different distortion in L/R.
+
+**Tone stack:** bass low shelf, mid peak, treble high shelf. The amp additionally
+exposes presence (high shelf) and depth (low shelf). Gain and Output trim the
+model input/output.
+
+**Controls:** amp — Power, Gain, Bass, Mid, Treble, Presence, Depth, Output;
+pedal — bypass, Gain, Bass, Mid, Treble, Volume.
+
+**Rules:**
+
+- Never process a NAM model per channel.
+- Loading happens on the message thread. The audio thread only runs the model.
+- A missing model or a bypassed stage leaves the dry signal.
+- NAM latency is not separately reported.
+
+---
+
+## Impersonator
+
+**Files:** `src/impersonator.cpp`, `include/namberry/Impersonator.h`
+
+**Placement:** after the tuner detector, before the pitch stage.
+
+**Purpose:** approximate the broad tonal shift between bridge and neck pickup
+positions using two fixed IIR chains and a short crossfade when the direction
+changes.
+
+**Bridge → Neck:** 80 Hz high-pass, +4.5 dB low shelf at 180 Hz, +2 dB peak at
+450 Hz, −4 dB peak at 3 kHz, −8 dB high shelf at 4 kHz, 5 kHz low-pass.
+
+**Neck → Bridge:** 130 Hz high-pass, −5 dB peak at 400 Hz, +4 dB peak at 3 kHz,
++3 dB high shelf at 5.5 kHz.
+
+**Controls:** **B → N / N → B** switch, **Level** (−12…+12 dB, default 0 dB),
+bypass. Starts bypassed.
+
+**Limits:** an EQ approximation, not a pickup/phase model. There is no automatic
++3 dB makeup.
+
+---
+
+## Pitch stage
+
+**Files:** `src/pitch_shifter.cpp`, `src/digital_capo.cpp`,
+`include/namberry/PitchShifter.h`, `include/namberry/DigitalCapo.h`
+
+**Purpose:** one shared −12…+12 semitone stage for capo and drop tune.
+
+**Engines:**
+
+- **Rubber Band** — loaded dynamically at runtime when `librubberband` is
+  present. Real-time, formant-aware, well under 1 cent error in tests.
+- **Signalsmith Stretch** — self-contained fallback. 50 ms STFT block with a
+  3 ms hop in Low Latency mode; 100 ms block with a 5 ms hop in Quality mode.
+
+Both use fixed-size input/output FIFOs and fixed internal chunk sizes, so host
+block-size and sample-rate changes cannot reallocate or corrupt state.
+
+**Controls:** Semitones (−12…+12), Tone Match (0–100 %), Mix (0–100 %, default
+100 %), Quality toggle, bypass.
+
+**Latency:** the block size sets the reported latency (50 ms Low Latency, 100 ms
+Quality for Stretch). While active, the dry path is delayed by the same amount
+and mono-summed so it stays centred. Bypassed, 0 semitones or 0 % mix passes dry
+immediately and reports 0 samples.
+
+**Tone Match:** corrects the formant envelope toward the source. 100 % holds the
+source formants; 0 % lets them shift with the pitch. Blends continuously on both
+engines.
+
+**Engine selection:** chosen in `prepare()`. `NAMBERRY_PITCH_ENGINE=stretch` or
+`=rubberband` forces one for tests; an unavailable Rubber Band falls back.
+
+**Accuracy (Stretch):** ~±13 cents over 82–440 Hz, up to ±23 cents at 96 kHz in
+Low Latency mode. Very low output notes drift more because the analysis window
+cannot resolve them (~±30 cents for low E dropped an octave).
+
+**Rules:**
+
+- Report latency only through the message-thread `AsyncUpdater`, never from
+  `processBlock()`.
+- Do not run the pitch engine per channel or change its internal buffer sizes
+  from the audio thread.
+
+---
+
+## Drop tuner
+
+**Files:** `src/drop_tuner.cpp`, `include/namberry/DropTuner.h`
+
+**Purpose:** detection only. It never changes audio and has no bypass.
+
+**Detection:** 80 ms analysis window, decimation, first-peak autocorrelation
+with confidence, parabolic interpolation and median smoothing. Reliable down to
+~80 Hz.
+
+**Display:** note name and cents, horizontal strobe guide, editable reference
+frequency 400–480 Hz (default 440).
+
+**Rules:** reference frequency affects note/cents math only, not transposition.
+The tuner runs before the pitch stage so it analyses the clean input.
+
+---
+
+## Noise gate
+
+**Files:** `src/noise_gate.cpp`, `include/namberry/NoiseGate.h`
+
+**Purpose:** linked peak-detector gate with attack and release.
+
+**Controls / defaults:** threshold −100…0 dB (default −60), attack 0.1–1000 ms
+(default 1), release 0.1–2000 ms (default 20), bypass (off by default).
+
+**Rule:** both channels open and close together; do not make it a per-channel
+gate.
+
+---
+
+## Acoustic simulator
+
+**Files:** `src/acoustic_sim.cpp`, `include/namberry/AcousticSim.h`
+
+**Placement:** after the gate, before the compressor, so it shapes the raw
+pickup before dynamics.
+
+**Model:** four fixed modal-EQ curves (Standard, Jumbo, Enhanced, Piezo),
+crossfaded by a smoothed weight vector (20 ms on mode switch). Three parallel
+sections crossfade with smoothed per-sample gains:
+
+- **Body** — 85 Hz (Q 2.2, +4.5 dB), 180 Hz (Q 1.8, +4 dB), 360 Hz (Q 1.5,
+  +3 dB), a −3.5 dB dip at 700 Hz and −2 dB at 2.5 kHz. The envelope briefly
+  lifts this section on attack.
+- **Top** — −2 dB at 2.4 kHz, +2 dB at 3.5 kHz, +5 dB high shelf at 5.5 kHz,
+  +3 dB air at 9 kHz. The envelope opens it on the pick and closes during
+  sustain.
+- **Piezo** — +4 dB peak at 2.4 kHz and +3 dB high shelf at 4 kHz, with a mild
+  `tanh` soft clipper on 2–5 kHz only (drive 1.5, unity-normalised).
+
+A 55–90 Hz high-pass (mode-dependent) conditions the input. A mono fast/slow
+envelope pair (1 ms attack, 70 ms fast release, 250 ms slow follow) derives the
+attack amount.
+
+**Controls / defaults:** Mode, Top 60 %, Body 65 %, Piezo 20 %, Level ±12 dB,
+bypass (starts bypassed).
+
+**Auto-off:** engaging the pedal force-bypasses the NAM Pedal, NAM Amp, Pre-EQ,
+Post-EQ, IR Loader and Clean Boost by flipping their bypass parameters.
+Disengaging restores only the stages it switched off and the user left alone. A
+loaded preset is ground truth. This bookkeeping runs in
+`syncAcousticSimChainState()` on the message thread.
+
+**Rules:** all coefficients and envelope state are prepared up front; the audio
+thread allocates nothing. A knob at 0 must be bit-transparent.
+
+---
+
+## Compressor
+
+**Files:** `src/compressor.cpp`, `include/namberry/Compressor.h`
+
+**Purpose:** feed-forward compressor with optional low-band sidechain.
+
+**Controls / defaults:** threshold −60…0 dB (−24), ratio 1:1–20:1 (8:1), attack
+0.1–1000 ms (5), release 0.1–1000 ms (120), makeup −60…+60 dB (0), Tight,
+bypass.
+
+**Automatic makeup:** a modest gain derived from threshold and ratio is applied
+on top of the user Makeup, so compression is audible without a level drop.
+
+**Tight:** derives the detector from a low-passed sidechain (~80–150 Hz), so
+palm mutes and low transients trigger it more strongly.
+
+---
+
+## Wah, auto-wah and envelope filter
+
+**Files:** `src/wah_effects.cpp`, `include/namberry/WahEffects.h`
+
+All three share `WahFilterCore`: one `juce::dsp::StateVariableTPTFilter<float>`
+per channel in lowpass mode. Cutoff and wet/dry mix are smoothed; cutoff updates
+per sample so LFO and envelope sweeps stay continuous.
+
+### ManualWah
+
+- Position 0–100 % (default 50) maps logarithmically to 80 Hz–4 kHz.
+- Q 0.5–10 (default 2.5).
+- Mix 0–100 % (default 100).
+- Map MIDI CC/expression to Position for a classic wah.
+
+### AutoWah
+
+- Rate 0.05–8 Hz (default 0.5).
+- Depth 0–100 % (default 70).
+- Freq 100–2000 Hz (default 700).
+- Q 0.5–10 (default 2.5).
+- Mix 0–100 % (default 100).
+- Wave: sine or triangle.
+
+The LFO sweeps ±1.5 octaves around Freq at full depth. Changing the waveform
+resets the LFO.
+
+### EnvelopeFilter
+
+- Sensitivity 0–100 % (default 50).
+- Depth 0–100 % (default 70).
+- Freq 100–1000 Hz (default 300).
+- Q 0.5–10 (default 2.5).
+- Attack 1–100 ms (default 5).
+- Release 20–1000 ms (default 250).
+- Mode: up (default) or down.
+- Mix 0–100 % (default 100).
+
+A rectified, attack/release-smoothed envelope moves the cutoff around Freq.
+
+**Bypass:** each pedal has its own bypass (all default bypassed). The
+`envelopePhaseBypass` group gates all four Envelope/Phase pedals without
+changing their individual switches.
+
+---
+
+## Phaser
+
+**Files:** `src/modulation_effects.cpp`, `include/namberry/ModulationEffects.h`
+
+**Placement:** pre-amp, after the envelope filter and before the NAM pedal. It
+used to live in `PostEffects`; the processor now owns it.
+
+**DSP:** cascaded first-order all-pass stages (4, 8 or 12), sine LFO sweeping
+around 600 Hz by up to ±1.5 octaves at full depth, with feedback.
+
+**Controls / defaults:** Rate 0.05–8 Hz (0.5), Depth 0–100 % (70), Feedback
+0–90 % (30), Stages 4/8/12 (8), Mix 0–50 % (50). Mix has a 2× wet boost.
+
+**Rule:** bypass resets the all-pass state.
+
+---
+
+## Pre-Amp EQ
+
+**Files:** `src/multi_band_eq.cpp`, `include/namberry/MultiBandEQ.h`
+
+**Bands:** three `juce::dsp::IIR` bands — low shelf, mid peak, high shelf.
+
+**Ranges:** frequency 20 Hz–20 kHz, gain −24…+24 dB, Q 0.1–10.
+
+**Controls:** per-band frequency/gain/Q plus a centred bypass footswitch.
+
+**Legacy:** `preEqVolume` (−12…+12 dB after the bands) still exists in state
+and automation for compatibility, but the editor no longer shows a knob.
+
+---
+
+## Clean boost
+
+**Files:** `src/clean_boost.cpp`, `include/namberry/CleanBoost.h`
+
+**Placement:** after the pre-EQ, before the NAM amp.
+
+**DSP:** smoothed `boostLevel` gain, −12…+12 dB, default 0 dB. `boostBypass`
+defaults to off (active), so it passes at unity.
+
+**Group:** the Boost tab's `boostTabBypass` gates the NAM pedal, pre-EQ and clean
+boost together without changing their individual bypasses.
+
+---
+
+## Post-Amp EQ
+
+**Files:** `src/post_amp_eq.cpp`, `include/namberry/PostAmpEQ.h`
+
+**Bands:** eight, each with frequency, gain, Q and curve type.
+
+- **Low Pass** = low shelf
+- **High Pass** = high shelf
+- **Band** = peaking bell
+
+Shelves are used for the Low/High Pass names so the gain knob keeps its
+boost/cut meaning instead of muting the band.
+
+**Defaults:** band 0 Low Pass, bands 1–6 Band, band 7 High Pass. Frequency
+20 Hz–20 kHz, gain −24…+24 dB, Q 0.1–10.
+
+**Filters:** 12 dB/octave high-pass (20 Hz–2 kHz) and low-pass (2–20 kHz), each
+with adjustable Q (default 0.707).
+
+**Shared response:** the static response helper drives both the audio filters
+and `getResponseDb()`, so the drawn curve matches the sound. Change both
+together.
+
+**UI coupling:** the editor draws the summed response and lets the user drag
+nodes/filter handles. A double-click flattens a band; the node becomes a hollow
+**OFF** outline. The focused-band Boost/Q knobs retarget to the selected band or
+filter.
+
+**Parameter caching:** the processor caches raw pointers at construction and
+reads them in `processBlock()` instead of building ID strings.
+
+**State:** version 5 migrated the old three-band EQ; version 6 added per-band
+types with legacy curve defaults.
+
+---
+
+## Spectrum tap
+
+**Files:** `src/signal_spectrum.cpp`, `include/namberry/SignalSpectrum.h`
+
+**Purpose:** draw the live post-EQ signal behind the Post EQ curve.
+
+**Mechanism:** the audio thread copies samples into a lock-free FIFO
+(`pushBlock`). The editor runs the FFT on its timer and reads magnitude bins.
+The processor skips the tap entirely when Performance mode is on.
+
+**Rule:** no FFT, allocation or locking on the audio thread.
+
+---
+
+## Cabinet IR loader
+
+**Files:** `src/ir_loader.cpp`, `include/namberry/IrLoader.h`
+
+**Slots:** exactly two `juce::dsp::Convolution` instances.
+
+**Blend:** with both loaded, gains are `1 − blend` and `blend` (unity sum). With
+one loaded, that IR plays at unity regardless of the knob. With none, dry passes
+through.
+
+**Polarity:** `irInvert0` / `irInvert1` apply a smoothed ±1 gain per slot after
+convolution. Useful when two cabinets are out of phase; the flip is click-free.
+
+**Smoothing:** IR loads are asynchronous; the prepared buffer is swapped in
+without blocking playback. Scratch buffers are pre-allocated.
+
+**Bypass:** the section has its own bypass. With no IR loaded the stage is an
+exact passthrough.
+
+**Tests:** `--ir-level` (unity across Blend) and `--ir-state` (four-slot
+migration to `irBlend`).
+
+---
+
+## Post effects
+
+**Files:** `src/post_effects.cpp`, `src/chorus_ensemble.cpp`,
+`src/modulation_effects.cpp`
+
+`PostEffects` wraps four independent pedals. `postFxBypass` gates the group; each
+pedal also has its own bypass.
+
+### ChorusEnsemble
+
+Three-voice stereo chorus:
+
+- 120°-spread sine voices panned left/centre/right,
+- slow wide LFO plus a fast shallow LFO (6× rate, clamped 2–8 Hz),
+- 5–30 ms centre delay,
+- BBD-style wet filtering: 120 Hz high-pass, 5.5 kHz low-pass, gentle
+  saturation,
+- feedback 0–70 %,
+- Mix 0–100 %: 50 % is classic chorus, 100 % removes dry and gives pure vibrato,
+- **Stereo** switch (default on) crossfades the panned voices to a centred mono
+  wet signal.
+
+Uses Lagrange3rd fractional delay taps.
+
+**Tests:** `--chorus-ensemble`.
+
+### Flanger
+
+- `ModulatedDelay` core with a triangle LFO,
+- 0.5–10 ms manual delay,
+- signed feedback −95…+95 %,
+- Mix 0–50 %, with a 2× wet boost.
+
+**Tests:** `--modulation`.
+
+### Delay
+
+- Two `juce::dsp::DelayLine` channels,
+- Time 10 ms–2 s,
+- Feedback 0–10 (0 = one repeat, 10 = near-endless),
+- Mix 0–100 %,
+- Tone −100…+100 % (default 0): one-pole tilt at 800 Hz; negative keeps lows,
+  positive keeps highs, 0 is flat,
+- Fuzz 0–100 % (default 0): blends the delay input into a `tanh` soft clipper
+  with unity small-signal gain,
+- Ping-Pong / Mono (default Ping-Pong).
+
+Ping-Pong sums to mono, feeds left, then feeds right from the left echo and
+returns right to left scaled by feedback, so repeats alternate. Mono feeds one
+delay and copies the centred echo to both outputs. Dry stays stereo.
+
+Switching mode or bypassing clears both delay lines. Tone and Fuzz are smoothed
+over 20 ms and applied to the delay-line input, so character compounds per
+repeat.
+
+**Tests:** `--delay-feedback`, `--delay-reset`, `--delay-ping-pong`,
+`--delay-character`.
+
+### Reverb
+
+`juce::dsp::Reverb` with Mix, Decay, Width and bypass. The dry/wet scaling is
+compensated so increasing reverb never boosts the dry guitar.
+
+**Tests:** `--reverb-dry`.
+
+---
+
+## Reverb IR loader
+
+**Files:** `src/reverb_ir_loader.cpp`, `include/namberry/ReverbIrLoader.h`
+
+**Placement:** after `PostEffects`, before `RoomSim`. `postFxBypass` also gates
+it.
+
+**Structure:** two parallel `juce::dsp::Convolution` slots, stereo, trimming
+disabled (preserves pre-delay), normalisation enabled. Mono files are expanded
+to stereo.
+
+**Mix:** both slots read the same dry block. Each wet result is scaled by its own
+smoothed Mix. The shared dry gain is `1 − max(Mix L, Mix R)`, so 100 % on either
+removes dry while both IRs still sound. There is no Blend knob.
+
+**Master:** a local wet boost/cut (−24…+12 dB) folded into the smoothed Mix
+gains. It never changes the global Master Output or the dry path.
+
+**Cutoff:** a tail-length trim, not a tone filter. The audio thread stores the
+new seconds value and triggers async work. `applyPendingCutoffChanges()` rereads
+the file on the message thread, cosine-fades the last 50 ms before the cutoff,
+zeroes the rest, and hands the buffer to `Convolution`. No file I/O in
+`processBlock()`.
+
+**Polarity:** smoothed ±1 gain per slot.
+
+**Passthrough:** no IR, both Mix at 0, or bypass is exact passthrough.
+Engaging bypass clears both tails. `reset()` snaps Mix gains without unloading
+IRs.
+
+**Tests:** `--reverb-ir`, `--reverb-ir-state`.
+
+---
+
+## Room
+
+**Files:** `src/room_sim.cpp`, `include/namberry/RoomSim.h`
+
+**Placement:** after the Reverb IR pedal and before the master trim.
+
+**DSP:** input channels sum to mono, then feed two filtered feedback delays of
+28 ms (left) and 34 ms (right). The offset creates width from a mono source.
+Feedback is intentionally low: 1 % at minimum to 5 % at full amount. The wet
+path is 200 Hz high-passed and 4.5 kHz low-passed, maximum wet gain 0.8
+(~−2 dB); dry stays at unity.
+
+**Control:** `roomAmount` 0–100 %, default 0. 0 % is exact passthrough; higher
+values fade the wet in and increase feedback. Stale delay state is cleared when
+Room is turned back on.
+
+**Rules:** allocate delays/filters in `prepare()`, clear in `reset()`, read the
+cached raw atomic on audio.
+
+**Test:** `--room`.
+
+---
+
+## Master output
+
+Applied at the very end:
+
+```cpp
+gain = Decibels::decibelsToGain (masterOutput + 6.0f);
+```
+
+The saved Master range is −60…+6 dB with a default of 0 dB. The fixed **+6 dB**
+trim is intentional and must not be “corrected”.
+
+---
+
+## MIDI CC control
+
+**Files:** `src/midi_control_map.cpp`, `include/namberry/MidiControlMap.h`
+
+The processor accepts MIDI but only consumes control-change messages. Note data
+is ignored and no MIDI is produced.
+
+**Mapping:** one parameter per CC and one CC per parameter, channel-agnostic.
+`processBlock()` scans raw MIDI bytes without allocating. A mapped CC writes
+`value / 127` through `setValueNotifyingHost()`, so attachments and host
+automation follow. Bool parameters turn on at CC ≥ 64.
+
+**Learn:** the editor arms one parameter (header MIDI menu or right-click). The
+first CC received binds and applies immediately, then disarms. The binding is
+parked on the audio thread and committed on the message thread via
+`AsyncUpdater`. Re-learning removes the parameter's old CC and the CC's old
+parameter.
+
+**Persistence:** mappings live only in the per-user settings file
+(`midiMappings`, `cc:parameterId;...`), never in DAW state or presets. Unknown
+parameter IDs are skipped on load.
+
+**Tests:** `--midi` (uses `NAMBERRY_SETTINGS_FILE` to avoid clobbering real
+settings).
+
+---
+
+## Audio thread checklist for any module
+
+- Buffers allocated in `prepare()`, never in `processBlock()`.
+- Sample-rate changes handled in `prepare()`; frequencies clamped below Nyquist.
+- `reset()` clears delay/filter state when the user expects a fresh start.
+- Bypass is an exact passthrough where the tests require it.
+- Parameter changes that affect gain/mode are smoothed.
+- Output is finite and bounded at extremes.
+- No parameter-ID `juce::String` construction on audio.

@@ -1164,7 +1164,7 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     }
 
     //==============================================================================
-    // Signal chain order (see spec.md §3.1):
+    // Signal chain order (see docs/signal-chain.md):
     // Input → Tuner (detect) → Impersonator → Pitch (capo/drop) → NoiseGate →
     // Acoustic Sim → Compressor → Wah / Auto-Wah / Envelope Filter / Phaser →
     // NAM Pedal → Pre-Amp EQ → Clean Boost → NAM Amp → Post-Amp EQ →
