@@ -1,5 +1,9 @@
 # NAMberry UI Implementation Plan
 
+> **Historical design record.** The shipped editor is native JUCE. Current UI
+> behavior is documented in [`docs/ui.md`](../ui.md); this file records the
+> earlier Qt/QML exploration and should not be used as an implementation guide.
+>
 > **Implementation note:** the shipped editor is JUCE, not Qt/QML. This document
 > is retained as the earlier UI exploration. The current Post EQ is a JUCE
 > component (`PostEqEditor`) that fills a rack panel with a live 8-band response

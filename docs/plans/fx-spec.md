@@ -1,5 +1,9 @@
 # NAMberry Modulation FX Implementation Plan
 
+> **Historical design record.** Current behavior is documented in
+> [`docs/dsp-modules.md`](../dsp-modules.md) and
+> [`docs/parameters.md`](../parameters.md).
+>
 > **Current implementation note:** Chorus and Flanger remain post-amp in
 > `PostEffects`. The Phaser moved to the pre-amp Envelope/Phase tab and is owned
 > by `NAMBerryProcessor`; the DSP described below is otherwise current.

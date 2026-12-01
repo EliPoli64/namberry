@@ -1,5 +1,10 @@
 # NAMBerry: AI-Agent Development Plan
 
+> **Historical record.** This was the original product and DSP implementation
+> plan. Most of it is now implemented, and current behavior is documented in
+> the guides under [`docs/`](../README.md). Use those for implementation work;
+> use this file for design context and rationale only.
+
 ## 1. Project Overview
 
 **NAMBerry** is a universal audio plugin that builds upon the foundation of NAM Universal but introduces a more comprehensive and better-implemented signal chain. The goal is to provide guitarists and producers with an all-in-one "amp-in-a-box" solution that rivals dedicated hardware.
