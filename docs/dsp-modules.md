@@ -234,6 +234,9 @@ resets the LFO.
 - Mix 0–100 % (default 100).
 
 A rectified, attack/release-smoothed envelope moves the cutoff around Freq.
+Sensitivity uses a linear base plus a strong top-end curve; 100 % reaches about
+4× the old envelope gain, so quiet playing drives the filter fully open while
+the lower half of the range stays close to the previous response.
 
 **Bypass:** each pedal has its own bypass (all default bypassed). The
 `envelopePhaseBypass` group gates all four Envelope/Phase pedals without
@@ -249,21 +252,30 @@ changing their individual switches.
 phaser. The phaser and the rest of the pre-amp chain therefore sweep and shape
 the sustained note.
 
-**DSP:** manually held feedback loop with an envelope guard.
+**DSP:** automatic sustain plus a momentary, sensitivity-gated hold override.
 
 - The dry input envelope uses a 1 ms attack and 60 ms release.
 - A hysteresis detector enters “playing” above the high threshold and leaves
-  below the low threshold, with a hold time to stop note decay from chattering
-  the loop gain.
-- The feedbacker is **momentary**: while the `HOLD` switch is pressed, the loop
-  gain blooms from `Duck` toward `Sustain` (>1 self-sustains). While HOLD is
-  released, the loop gain stays at `Duck` and the wet path is muted. If you play
-  during a hold, the envelope keeps the loop ducked until the note settles.
-- While HOLD is active, new input stops entering the loop, so the current note
-  is preserved rather than replaced. The wet gate opens over ~100 ms and the wet
-  mix follows the loop gain, so the sustain eases in.
+  below the low threshold, with a hold time to stop note decay from chattering.
+  The detector drives automatic engagement, the HOLD start gate and the pitch
+  tracker.
+- The pedal has two activation paths:
+  - **Automatic:** with `BYP` active (not bypassed), the pedal is bypassed while
+    the detector says “playing” and blooms to `Sustain` (>1 self-sustains) as
+    soon as the detector releases, so the last note sustains when you stop.
+    Auto-engage is armed only after a real note, so silence cannot bloom.
+  - **HOLD:** momentary. It only starts while a note is present above the
+    `Sensitivity` threshold (or while the loop is already running). Once
+    started it latches and opens instantly, even if you keep playing. Releasing
+    a latched HOLD stops the sustain.
+- `BYP` disables automatic sustain only. It does not affect the HOLD button, so
+  HOLD stays audible while `BYP` is on.
+- While a latched HOLD is active, new input stops entering the loop, so the
+  current note is preserved rather than replaced. The wet gate opens over
+  ~100 ms for automatic engage and ~8 ms for HOLD, and the wet mix follows the
+  loop gain so the sustain eases in.
 - A pitch tracker is fed only while the detector says “playing” and HOLD is not
-  pressed. It latches the last confident pitch and freezes the loop delay while
+  active. It latches the last confident pitch and freezes the loop delay while
   held, so the sustain rings at that note. The tracker uses decimated
   autocorrelation over roughly 45 ms and a 70–1200 Hz range.
 - The loop uses a fractional delay, a one-pole tone lowpass, a DC blocker and
@@ -273,15 +285,17 @@ the sustained note.
   both channels to keep the sustain centred.
 
 **Controls / defaults:** Sensitivity 50 %, Sustain 1.15, Duck 0.35, Hold 120 ms,
-Bloom 900 ms, Drive 4, Tone 3000 Hz, Mix 60 %, momentary HOLD switch, bypass
-(starts bypassed).
+Bloom 900 ms, Drive 4, Tone 3000 Hz, Mix 60 %, momentary HOLD switch, `BYP`
+(automatic sustain; starts bypassed).
 
-**Rule:** bypass resets the loop and tracker state. The public module is
-independent of the tuner; it tracks the signal at its own position, so capo/drop
-tuning does not desynchronise it.
+**Rule:** `BYP` never resets the loop, tracker or HOLD state and never mutes a
+latched HOLD. The public module is independent of the tuner; it tracks the
+signal at its own position, so capo/drop tuning does not desynchronise it.
 
 **Test:** `--feedbacker` verifies pitch latching/freezing, the held bloom,
-ease-in, release-to-off, bounded output and bypass passthrough.
+ease-in, release-to-off, bounded output, automatic engage on stop and re-duck on
+restart, `BYP` disabling automatic sustain, HOLD staying audible while
+bypassed, HOLD opening while playing, and HOLD refusing to start in silence.
 
 ---
 
@@ -298,8 +312,16 @@ MXR Phase 90. One triangle LFO moves every stage's cutoff exponentially between
 notches do not land on exactly the same frequency. There is no feedback, and the
 wet signal is never boosted above unity.
 
-**Mix:** plain dry/wet crossfade from 0–100 %. The notches are deepest at 50 %;
-above that the dry signal fades out and the effect becomes mostly phase shift.
+**Mix:** clash-driven add, not a crossfade. The dry signal stays at unity in the
+numerator and the all-pass output is added with a gain of `Mix × clash`, where
+`clash` comes from a smoothed normalised correlation between dry and all-pass:
+`clash = 0.5 × (1 − corr)`. In-phase material (`corr = +1`) gives `clash = 0`
+(pure dry), uncorrelated material gives 0.5, and a 180° clash (`corr = −1`)
+gives the full Mix amount. The sum is scaled by `1 / (1 + Mix × clash)` so the
+detector lag cannot turn the add into a level surge; this also keeps the
+in-phase regions at the dry level instead of a bare all-pass signal. At 100 %
+the anti-phase point nulls completely. The clash is smoothed quickly on onset
+and released slowly so the notch does not flicker.
 
 **Controls / defaults:** Rate 0.05–8 Hz (0.8), Depth 0–100 % (100), Mix 0–100 %
 (50), bypass.

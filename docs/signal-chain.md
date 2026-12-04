@@ -45,10 +45,13 @@ signal:
 - Wah and envelope pedals run before the compressor so their sweeps respond to
   the playing dynamics; the compressor then feeds the pedal and pre-EQ a
   consistent level.
-- The Feedbacker is momentary: pressing its HOLD switch freezes the current
-  note and blooms the loop, and releasing it turns the wet path off. It runs
-  before the phaser so the sustained note is swept by the phaser and the rest of
-  the pre-amp chain.
+- The Feedbacker engages automatically: with `BYP` active it is dry while you
+  play and blooms the last note when the Sensitivity detector releases. The
+  momentary HOLD switch is a sensitivity-gated instant override: it opens the
+  circuit immediately while a note is present, even if you keep playing.
+  `BYP` disables only the automatic sustain and never affects HOLD. It runs
+  before the phaser so the sustained note is swept by the phaser and the rest
+  of the pre-amp chain.
 - The compressor lives on the Boost tab and runs before the NAM pedal.
 - The pedal and pre-EQ shape the signal before the amp model.
 - The IR loader and post FX run after the amp and post-EQ.

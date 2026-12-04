@@ -289,35 +289,47 @@ A timing-based sweep.
 A dynamics-based sweep.
 
 - **Sensitivity**, **Attack** and **Release** set the input envelope.
+  Sensitivity is extended at the top: at 100 % even quiet playing drives the
+  filter fully open.
 - **Mode** chooses up or down (default up).
 - **Depth** moves the cutoff around **Freq**.
 - **Q** and **Mix** shape the result.
 
 ### Feedbacker
 
-A hold-to-sustain feedback pedal. It stays silent while you play; press and hold
-the **HOLD** switch to freeze the current note into feedback, then release it to
-stop.
+A sustain/feedback pedal with two ways to activate it. Normally it is silent
+while you play and engages automatically when you stop; press **HOLD** when you
+want feedback immediately.
 
 | Control | Meaning |
 |---|---|
-| **Sensitivity** | How easily playing is detected (0–100 %, default 50) |
-| **Sustain** | Loop gain while held (1.0–1.5, default 1.15); above 1 it self-sustains |
-| **Duck** | Loop gain while playing during a hold (0–1, default 0.35); lower ducks harder |
+| **Sensitivity** | How easily a note is detected for auto-engage, HOLD start and pitch tracking (0–100 %, default 50) |
+| **Sustain** | Loop gain while engaged (1.0–1.5, default 1.15); above 1 it self-sustains |
+| **Duck** | Resting loop gain while the pedal is auto-bypassed (0–1, default 0.35) |
 | **Hold** | How long playing stays latched after the input drops (0–500 ms, default 120) |
-| **Bloom** | How slowly the held loop gain rises (50–3000 ms, default 900) |
+| **Bloom** | How slowly the loop gain rises (50–3000 ms, default 900) |
 | **Drive** | In-loop saturation drive (1–12, default 4) |
 | **Tone** | In-loop lowpass (500–10000 Hz, default 3000) |
 | **Mix** | Dry/wet blend (0–100 %, default 60) |
-| **HOLD switch** | Momentary: press and hold to sustain, release to stop |
-| **Footswitch** | Bypass; starts bypassed |
+| **HOLD switch** | Momentary: press while a note is present to open instantly, release to stop |
+| **Footswitch (BYP)** | Enables automatic sustain; starts bypassed |
 
-The feedbacker is not automatic: without **HOLD** pressed, the wet loop stays
-off and your normal guitar tone passes through. While HOLD is held, new input
-stops entering the loop so the current note is preserved. The pitch tracker
-only listens while you are playing and freezes when HOLD is pressed, so the loop
-rings at that note. The wet mix follows the bloom, so the sustain eases in
-gradually. Release HOLD to stop it.
+**Automatic sustain:** with the footswitch active (not bypassed), the pedal is
+dry while you play and blooms the last note as soon as the playing detector
+releases. **Sensitivity** and **Hold** set how easily and how long the detector
+stays latched, so quiet playing still engages the sustain if you raise
+Sensitivity.
+
+**HOLD:** pressing it while a note is present latches the circuit and opens it
+instantly, even if you keep playing. It is sensitivity-gated, so holding in
+silence does not start the loop. While HOLD is latched, new input stops entering
+the loop so the current note is preserved. The pitch tracker listens while you
+play and freezes when HOLD is pressed, so the loop rings at that note. Release
+HOLD to stop.
+
+The footswitch disables only the automatic sustain. It never affects the HOLD
+button, so you can press or keep holding HOLD while the pedal is bypassed and
+the sustain is still heard.
 
 ### Phaser
 
@@ -326,8 +338,12 @@ one triangle LFO and summed with the dry signal.
 
 - **Rate** sets the LFO speed (0.05–8 Hz, default 0.8).
 - **Depth** sets the sweep width (0–100 %, default 100).
-- **Mix** is a plain dry/wet crossfade: 0 % is dry, 50 % gives the deepest
-  notches, and above 50 % the dry signal fades out toward pure phase shift.
+- **Mix** is a clash-driven blend. The all-pass signal is added to the dry in
+  proportion to how far the two are out of phase, and the sum is
+  level-compensated so the sweep does not pump the volume. 0 % is dry, and
+  100 % reaches the full wet amount exactly where the waves clash (180°),
+  giving the deepest notches instead of the near-inaudible all-pass-only signal
+  you get from a plain crossfade.
 - Fixed four stages, no feedback. There is no stage selector.
 - Sits after the envelope filter and before the NAM pedal.
 

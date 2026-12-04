@@ -77,8 +77,14 @@ private:
 
 //==============================================================================
 /// Four-stage first-order all-pass phaser modelled on the script-logo MXR
-/// Phase 90: one triangle LFO sweeps the four stages, which are mixed with the
-/// dry signal. There is no feedback; the notches are deepest at 50 % mix.
+/// Phase 90: one triangle LFO sweeps the four stages. There is no feedback.
+///
+/// Mix is not a plain dry/wet crossfade. The dry signal stays at unity and the
+/// all-pass signal is added in proportion to how far the two are out of phase,
+/// so the wet gain rises to the full Mix amount exactly where the waves clash
+/// (180 degrees). The sum is level-compensated so the detector lag cannot turn
+/// the add into a surge. At 100 % the phaser produces the deepest notches
+/// instead of collapsing into the near-inaudible all-pass-only signal.
 class Phaser
 {
 public:
@@ -104,6 +110,14 @@ private:
     static constexpr float kMinCutoffHz = 100.0f;
     static constexpr float kMaxCutoffHz = 3500.0f;
 
+    // Dry/all-pass correlation detector. It estimates how much of the signal is
+    // currently anti-phase so the wet gain can surge on the clash. The energy
+    // window is short enough to follow the sweep; the clash follows quickly on
+    // attack and relaxes slowly so the notch does not flicker.
+    static constexpr float kDetectorTimeSeconds = 0.03f;
+    static constexpr float kClashAttackSeconds = 0.012f;
+    static constexpr float kClashReleaseSeconds = 0.10f;
+
     std::array<juce::dsp::FirstOrderTPTFilter<float>, kNumStages> filters_;
     ModulationLfo lfo_ { ModulationLfo::Waveform::triangle };
 
@@ -116,6 +130,14 @@ private:
 
     float depth_ = 1.0f;
     float mix_ = 0.5f;
+
+    float energyDry_ = 0.0f;
+    float energyWet_ = 0.0f;
+    float energyCross_ = 0.0f;
+    float detectorCoeff_ = 0.0f;
+    float clashAttackCoeff_ = 0.0f;
+    float clashReleaseCoeff_ = 0.0f;
+    float clash_ = 0.0f;
 };
 
 } // namespace namberry

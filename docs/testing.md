@@ -127,7 +127,7 @@ The no-argument smoke test uses the dry/effect chain without a NAM model.
 | `--fx-state` | Old post-FX ranges/defaults, v13 chorus stereo, v14 delay Tone/Fuzz, v15 wah/boost/polarity, v16 tab bypasses, v17 Phase 90 legacy removal, v18 Feedbacker defaults |
 | `--preset` | Preset save/load including amp, cabinet IR and both reverb IR paths |
 | `--compressor` | Gain reduction, automatic makeup, bypass |
-| `--feedbacker` | Pitch latching/freezing, held bloom and ease-in, release-to-off, bounded output, bypass passthrough |
+| `--feedbacker` | Pitch latching/freezing, held bloom and ease-in, release-to-off, bounded output, automatic engage on stop and re-duck on restart, BYP disabling automatic sustain, HOLD staying audible while bypassed, HOLD opening while playing, and HOLD refusing to start in silence |
 | `--impersonator` | Both pickup-direction curves, Level, bypass |
 | `--acoustic-sim` | Bypass passthrough, Body/Top/Piezo curves, Level, all modes, click-free changes |
 | `--acoustic-auto-off` | Force-bypass/restore of distortion, EQ, IR and boost; respects manual changes; preset is ground truth |

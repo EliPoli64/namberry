@@ -84,6 +84,9 @@ Key points:
 - Reverb IR dry gain is `1 − max(Mix L, Mix R)`.
 - Master applies `masterOutput + 6 dB`.
 - Stereo in / stereo out only.
+- Feedbacker `BYP` disables automatic sustain only. It must never reset the
+  loop, pitch tracker or HOLD state and must never mute the HOLD path. HOLD is
+  Sensitivity-gated at the start; once latched it opens instantly.
 
 ## Verification
 
@@ -99,6 +102,7 @@ TEST=./build-standalone/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTes
 "$TEST" --room
 "$TEST" --tab-bypass
 "$TEST" --acoustic-auto-off
+"$TEST" --feedbacker
 "$TEST" --pitch
 ```
 
@@ -113,6 +117,10 @@ Add a new mode if the routing change is not covered.
 - The spectrum tap moves after the IR.
 - A new stage allocates in `processBlock()`.
 - A new stage ignores the group bypass.
+- A feedbacker bypass resets the loop, tracker or HOLD state.
+- A feedbacker bypass mutes the HOLD path.
+- The feedbacker auto-engages from silence (before a real note).
+- The feedbacker HOLD starts with no note above the Sensitivity threshold.
 
 ## Related
 

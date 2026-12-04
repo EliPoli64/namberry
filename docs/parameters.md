@@ -199,9 +199,13 @@ Global Post EQ parameters:
 | `envFilterMix` | float | 0…100 % | 100 |
 | `envFilterBypass` | bool | — | on (bypassed) |
 
+`envFilterSensitivity` drives the input envelope into the cutoff excursion. The
+top of the range is boosted: 100 % reaches roughly 4× the old envelope gain, so
+quiet playing can still sweep the filter fully open.
+
 ## Feedbacker
 
-Manually held sustain/feedback loop with latched pitch tracking.
+Automatic sustain when you stop playing, plus a momentary instant-hold override.
 
 | ID | Type | Range | Default |
 |---|---|---|---|
@@ -216,12 +220,19 @@ Manually held sustain/feedback loop with latched pitch tracking.
 | `feedbackerHoldNote` | bool | — | off |
 | `feedbackerBypass` | bool | — | on (bypassed) |
 
-`feedbackerHoldNote` is the momentary HOLD switch. While it is true, the loop
-blooms and the wet path opens; while it is false, the wet path stays off.
-`feedbackerSustain` is the held loop gain (>1 self-sustains).
-`feedbackerDuck` is the playing loop gain used to duck the loop while HOLD is
-held and you keep playing. `feedbackerSensitivity` raises or lowers both
-envelope thresholds.
+`feedbackerBypass` disables automatic sustain only. When it is false (active),
+the pedal is bypassed while the playing detector says you are playing and blooms
+when the detector releases. When it is true, automatic sustain is off; the HOLD
+button still works.
+`feedbackerHoldNote` is the momentary HOLD switch. It is sensitivity-gated at
+the start: while a note is present (or the loop is already running) it latches
+the circuit and opens instantly to `feedbackerSustain`, even if you keep
+playing. Releasing a latched HOLD stops the sustain.
+`feedbackerSustain` is the engaged loop gain (>1 self-sustains).
+`feedbackerDuck` is the resting loop gain while the pedal is auto-bypassed.
+`feedbackerSensitivity` raises or lowers the envelope thresholds used by
+automatic engage, the HOLD start gate and the pitch tracker. It does not scale
+the already-latched hold bloom.
 
 ## Phaser
 
@@ -234,8 +245,13 @@ Four-stage Phase 90-style all-pass phaser. No feedback and no stage selector.
 | `phaserMix` | float | 0…100 % | 50 |
 | `phaserBypass` | bool | — | on (bypassed) |
 
-`phaserMix` is a plain dry/wet crossfade. The notches are deepest at 50 %; above
-that the dry signal fades out and the effect becomes mostly phase shift.
+`phaserMix` is a clash-driven add rather than a plain crossfade. The dry signal
+stays at unity in the numerator; the all-pass signal is added with a gain of
+`Mix × clash`, where `clash` rises from 0 (in phase) to 1 (180° clash) from a
+smoothed dry/wet correlation. The sum is level-compensated by
+`1 / (1 + Mix × clash)`. At 100 % the anti-phase point nulls fully, and the
+in-phase regions stay at the dry level instead of becoming a bare all-pass
+signal. The parameter ID, range and default are unchanged.
 `phaserFeedback` and `phaserStages` were removed in state version 17.
 
 ## Chorus

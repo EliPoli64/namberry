@@ -2169,15 +2169,64 @@ int runModulationTest()
                      && std::abs (mixZeroBuffer.getSample (ch, i)
                                   - mixZeroInput.getSample (ch, i)) < 1.0e-7f;
 
+    // At 100 % Mix the clash law must still null the tone when dry and wet are
+    // anti-phase, and the additive wet path must stay bounded. The old pure
+    // crossfade passed the all-pass signal at roughly unity, so a deep block-RMS
+    // dip is what distinguishes the new behaviour.
+    phaser.setMixPercent (100.0f);
+    phaser.setRate (2.0f);
+    phaser.reset();
+
+    const float clashInputRms = 0.25f / std::sqrt (2.0f);
+    float clashMinRms = 1.0e9f;
+    float clashMaxRms = 0.0f;
+    bool clashFinite = true;
+    double clashSampleIndex = 0.0;
+
+    for (int block = 0; block < 300; ++block)
+    {
+        for (int i = 0; i < blockSize; ++i, ++clashSampleIndex)
+        {
+            const float input = 0.25f * static_cast<float> (
+                std::sin (2.0 * juce::MathConstants<double>::pi * 220.0
+                          * clashSampleIndex / sampleRate));
+            buffer.setSample (0, i, input);
+            buffer.setSample (1, i, input);
+        }
+
+        phaser.processBlock (buffer);
+
+        double sumSquares = 0.0;
+
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < blockSize; ++i)
+            {
+                const float x = buffer.getSample (ch, i);
+                clashFinite = clashFinite && std::isfinite (x);
+                sumSquares += static_cast<double> (x) * x;
+            }
+
+        const auto rms = static_cast<float> (std::sqrt (sumSquares
+                                                       / (2.0 * blockSize)));
+        clashMinRms = juce::jmin (clashMinRms, rms);
+        clashMaxRms = juce::jmax (clashMaxRms, rms);
+    }
+
+    const bool clashOk = clashFinite
+                      && clashMinRms < 0.5f * clashInputRms
+                      && clashMaxRms < 1.25f * clashInputRms;
+
     const bool passed = chorus.first && chorus.second > 1.0e-4f
                      && flanger.first && flanger.second > 1.0e-4f
                      && phaserResult.first && phaserResult.second > 1.0e-4f
-                     && bypassOk && mixZeroOk;
+                     && bypassOk && mixZeroOk && clashOk;
 
     std::cout << "modulation chorus=" << chorus.second
               << " flanger=" << flanger.second
               << " phaser=" << phaserResult.second
               << " mixZero=" << (mixZeroOk ? "yes" : "no")
+              << " clashMin=" << clashMinRms
+              << " clashMax=" << clashMaxRms
               << " " << (passed ? "PASS" : "FAIL") << "\n";
 
     return passed ? 0 : 2;
@@ -3523,6 +3572,57 @@ int runFeedbackerTest()
         : 0.0f;
     const float frozenHz = feedbacker.getTargetFrequencyHz();
 
+    // BYP disables automatic sustain but must not affect HOLD. Toggle bypass
+    // on while the hold is blooming: the hold must stay audible.
+    feedbacker.setBypass (true);
+
+    double bypassedHoldEnergy = 0.0;
+    int bypassedHoldSamples = 0;
+
+    for (int block = 0; block < (int) (0.25 * sampleRate / blockSize); ++block)
+    {
+        buffer.clear();
+        feedbacker.processBlock (buffer);
+
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < blockSize; ++i)
+            {
+                const float out = buffer.getSample (ch, i);
+                bypassedHoldEnergy += (double) out * out;
+                ++bypassedHoldSamples;
+            }
+    }
+
+    const float bypassedHoldRms = bypassedHoldSamples > 0
+        ? (float) std::sqrt (bypassedHoldEnergy / (double) bypassedHoldSamples)
+        : 0.0f;
+
+    feedbacker.setBypass (false);
+
+    double resumedEnergy = 0.0;
+    int resumedSamples = 0;
+
+    for (int block = 0; block < (int) (0.5 * sampleRate / blockSize); ++block)
+    {
+        buffer.clear();
+        feedbacker.processBlock (buffer);
+
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < blockSize; ++i)
+            {
+                const float out = buffer.getSample (ch, i);
+                resumedEnergy += (double) out * out;
+                ++resumedSamples;
+            }
+    }
+
+    const float resumedRms = resumedSamples > 0
+        ? (float) std::sqrt (resumedEnergy / (double) resumedSamples)
+        : 0.0f;
+
+    const bool holdAudibleWhileBypassed = bypassedHoldRms > 1.0e-3f;
+    const bool holdSurvivedBypass = resumedRms > 1.0e-3f;
+
     // Release Hold: the wet path must turn off again.
     feedbacker.setHoldNote (false);
     const int releaseBlocks = (int) (0.5 * sampleRate / blockSize);
@@ -3533,6 +3633,161 @@ int runFeedbackerTest()
     const float releaseRms = releaseSamples > 0
         ? (float) std::sqrt (releaseEnergy / (double) releaseSamples)
         : 0.0f;
+
+    // HOLD: sensitivity-gated at the start, then opens instantly. Pressing it
+    // while a note is present must bloom even with the detector still saying
+    // "playing", and even with BYP on (automatic sustain disabled).
+    namberry::Feedbacker playingHold;
+    playingHold.prepare (spec);
+    playingHold.setBypass (true);
+    playingHold.setSensitivityPercent (100.0f);
+    playingHold.setSustain (1.25f);
+    playingHold.setDuck (0.05f);
+    playingHold.setHoldMs (120.0f);
+    playingHold.setBloomMs (120.0f);
+    playingHold.setDrive (4.0f);
+    playingHold.setToneHz (3000.0f);
+    playingHold.setMixPercent (100.0f);
+    playingHold.setHoldNote (false);
+
+    double holdPhase = 0.0;
+
+    auto renderHoldTone = [&] (int blocks)
+    {
+        for (int block = 0; block < blocks; ++block)
+        {
+            for (int i = 0; i < blockSize; ++i)
+            {
+                const float value = 0.4f * static_cast<float> (std::sin (holdPhase));
+                holdPhase += 2.0 * juce::MathConstants<double>::pi * 330.0 / sampleRate;
+                buffer.setSample (0, i, value);
+                buffer.setSample (1, i, value);
+            }
+
+            playingHold.processBlock (buffer);
+        }
+
+        return playingHold.getLoopGain();
+    };
+
+    renderHoldTone ((int) (0.8 * sampleRate / blockSize));
+    playingHold.setHoldNote (true);
+    const float playingHoldGain = renderHoldTone ((int) (0.6 * sampleRate / blockSize));
+    const bool holdOpensWhilePlaying = playingHoldGain > 1.1f;
+
+    // HOLD in silence: no note is present above the Sensitivity threshold, so
+    // it must not start the loop from the noise seed.
+    namberry::Feedbacker silentHold;
+    silentHold.prepare (spec);
+    silentHold.setBypass (false);
+    silentHold.setSensitivityPercent (100.0f);
+    silentHold.setSustain (1.25f);
+    silentHold.setDuck (0.05f);
+    silentHold.setHoldMs (60.0f);
+    silentHold.setBloomMs (120.0f);
+    silentHold.setMixPercent (100.0f);
+    silentHold.setHoldNote (true);
+
+    double silentHoldEnergy = 0.0;
+    int silentHoldSamples = 0;
+
+    for (int block = 0; block < (int) (0.6 * sampleRate / blockSize); ++block)
+    {
+        buffer.clear();
+        silentHold.processBlock (buffer);
+
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < blockSize; ++i)
+            {
+                const float out = buffer.getSample (ch, i);
+                silentHoldEnergy += (double) out * out;
+                ++silentHoldSamples;
+            }
+    }
+
+    const float silentHoldRms = silentHoldSamples > 0
+        ? (float) std::sqrt (silentHoldEnergy / (double) silentHoldSamples)
+        : 0.0f;
+    const bool holdGatedBySensitivity = silentHold.getLoopGain() < 0.2f
+                                     && silentHoldRms < 1.0e-4f;
+
+    // Automatic mode: bypassed while playing, blooms as soon as the playing
+    // detector releases, and re-ducks when a new note starts.
+    namberry::Feedbacker autoSustain;
+    autoSustain.prepare (spec);
+    autoSustain.setBypass (false);
+    autoSustain.setSensitivityPercent (50.0f);
+    autoSustain.setSustain (1.25f);
+    autoSustain.setDuck (0.05f);
+    autoSustain.setHoldMs (60.0f);
+    autoSustain.setBloomMs (120.0f);
+    autoSustain.setDrive (4.0f);
+    autoSustain.setToneHz (3000.0f);
+    autoSustain.setMixPercent (100.0f);
+    autoSustain.setHoldNote (false);
+
+    double autoPhase = 0.0;
+
+    auto renderAutoTone = [&] (int blocks, bool tone)
+    {
+        for (int block = 0; block < blocks; ++block)
+        {
+            for (int i = 0; i < blockSize; ++i)
+            {
+                const float value = tone
+                    ? 0.4f * static_cast<float> (std::sin (autoPhase))
+                    : 0.0f;
+                autoPhase += 2.0 * juce::MathConstants<double>::pi * 330.0 / sampleRate;
+                buffer.setSample (0, i, value);
+                buffer.setSample (1, i, value);
+            }
+
+            autoSustain.processBlock (buffer);
+        }
+
+        return autoSustain.getLoopGain();
+    };
+
+    const float autoGainWhilePlaying = renderAutoTone ((int) (0.8 * sampleRate / blockSize), true);
+    const float autoGainAfterStop = renderAutoTone ((int) (0.8 * sampleRate / blockSize), false);
+    const float autoGainAfterRestart = renderAutoTone ((int) (0.5 * sampleRate / blockSize), true);
+
+    const bool autoEngagesOnStop = autoGainWhilePlaying < 0.2f
+                                && autoGainAfterStop > 1.1f
+                                && autoGainAfterRestart < 0.2f;
+
+    // BYP disables automatic sustain: play then stop must stay silent.
+    namberry::Feedbacker autoOff;
+    autoOff.prepare (spec);
+    autoOff.setBypass (true);
+    autoOff.setSensitivityPercent (100.0f);
+    autoOff.setSustain (1.25f);
+    autoOff.setDuck (0.05f);
+    autoOff.setHoldMs (60.0f);
+    autoOff.setBloomMs (120.0f);
+    autoOff.setMixPercent (100.0f);
+    autoOff.setHoldNote (false);
+
+    double offPhase = 0.0;
+
+    for (int block = 0; block < (int) (1.4 * sampleRate / blockSize); ++block)
+    {
+        const bool tone = block < (int) (0.8 * sampleRate / blockSize);
+
+        for (int i = 0; i < blockSize; ++i)
+        {
+            const float value = tone
+                ? 0.4f * static_cast<float> (std::sin (offPhase))
+                : 0.0f;
+            offPhase += 2.0 * juce::MathConstants<double>::pi * 330.0 / sampleRate;
+            buffer.setSample (0, i, value);
+            buffer.setSample (1, i, value);
+        }
+
+        autoOff.processBlock (buffer);
+    }
+
+    const bool bypassDisablesAuto = autoOff.getLoopGain() < 0.2f;
 
     const bool latched = latchedHz > 300.0f && latchedHz < 360.0f;
     const bool frozen = std::abs (frozenHz - latchedHz) < 1.0f;
@@ -3566,7 +3821,10 @@ int runFeedbackerTest()
                                  - bypassInput.getSample (ch, i)) < 1.0e-7f;
 
     const bool passed = finite && latched && frozen && bloomed && bounded
-                     && easedIn && released && dryWhilePlaying && bypassOk;
+                     && easedIn && released && dryWhilePlaying && bypassOk
+                     && holdAudibleWhileBypassed && holdSurvivedBypass
+                     && holdOpensWhilePlaying && holdGatedBySensitivity
+                     && autoEngagesOnStop && bypassDisablesAuto;
 
     std::cout << "feedbacker latched=" << latchedHz
               << " frozen=" << frozenHz
@@ -3578,6 +3836,13 @@ int runFeedbackerTest()
               << " released=" << (released ? "yes" : "no")
               << " cleanWhilePlaying=" << (dryWhilePlaying ? "yes" : "no")
               << " bypass=" << (bypassOk ? "yes" : "no")
+              << " holdWhileBypassed=" << (holdAudibleWhileBypassed ? "audible" : "MUTED")
+              << " resumedRms=" << resumedRms
+              << " holdGainWhilePlaying=" << playingHoldGain
+              << " silentHoldGain=" << silentHold.getLoopGain()
+              << " autoGainPlay/Stop/Restart=" << autoGainWhilePlaying << "/"
+              << autoGainAfterStop << "/" << autoGainAfterRestart
+              << " autoOffGain=" << autoOff.getLoopGain()
               << " " << (passed ? "PASS" : "FAIL") << "\n";
 
     return passed ? 0 : 2;

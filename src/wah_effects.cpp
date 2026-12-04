@@ -239,7 +239,7 @@ void EnvelopeFilter::prepare (const juce::dsp::ProcessSpec& spec)
     core_.prepare (sampleRate_, static_cast<int> (spec.numChannels));
     baseFreqSmoothed_.reset (sampleRate_, 0.02);
 
-    setSensitivity (sensitivity_);
+    setSensitivity (sensitivity_ * 100.0f);
     setDepth (depth_);
     setFreq (baseFreq_);
     setQ (q_);
@@ -265,6 +265,12 @@ void EnvelopeFilter::reset()
 void EnvelopeFilter::setSensitivity (float percent)
 {
     sensitivity_ = juce::jlimit (0.0f, 100.0f, percent) * 0.01f;
+
+    // Keep the lower half close to the previous response but curve the top
+    // hard: 100 % now reaches 4x the old envelope gain, so even quiet playing
+    // drives the filter all the way open.
+    const float s = sensitivity_;
+    sensitivityGain_ = s * (1.0f + 3.0f * s * s * s * s);
 }
 
 void EnvelopeFilter::setDepth (float percent)
@@ -333,7 +339,7 @@ void EnvelopeFilter::processBlock (juce::AudioBuffer<float>& buffer)
         for (int ch = 0; ch < numChannels; ++ch)
             peak = juce::jmax (peak, std::abs (buffer.getSample (ch, sample)));
 
-        const float target = peak * (sensitivity_ + 0.01f);
+        const float target = peak * (sensitivityGain_ + 0.01f);
         const float coef = target > envelope_ ? attackCoef_ : releaseCoef_;
         envelope_ += coef * (target - envelope_);
 

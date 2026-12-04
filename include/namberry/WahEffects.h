@@ -144,6 +144,7 @@ private:
     juce::SmoothedValue<float> baseFreqSmoothed_;
     double sampleRate_ = 44100.0;
     float sensitivity_ = 0.5f;
+    float sensitivityGain_ = 0.51f;
     float depth_ = 0.7f;
     float baseFreq_ = 300.0f;
     float q_ = 2.5f;

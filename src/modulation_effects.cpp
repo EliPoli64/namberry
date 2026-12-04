@@ -176,6 +176,16 @@ void Phaser::prepare (const juce::dsp::ProcessSpec& spec)
     depthSmoothed_.reset (sampleRate_, 0.02);
     mixSmoothed_.reset (sampleRate_, 0.02);
 
+    const auto smoothingCoefficient = [] (float seconds, double sampleRate)
+    {
+        return 1.0f - std::exp (-1.0f / juce::jmax (1.0e-4f,
+                                                    seconds * static_cast<float> (sampleRate)));
+    };
+
+    detectorCoeff_ = smoothingCoefficient (kDetectorTimeSeconds, sampleRate_);
+    clashAttackCoeff_ = smoothingCoefficient (kClashAttackSeconds, sampleRate_);
+    clashReleaseCoeff_ = smoothingCoefficient (kClashReleaseSeconds, sampleRate_);
+
     reset();
 }
 
@@ -189,6 +199,11 @@ void Phaser::reset()
 
     depthSmoothed_.setCurrentAndTargetValue (depth_);
     mixSmoothed_.setCurrentAndTargetValue (mix_);
+
+    energyDry_ = 0.0f;
+    energyWet_ = 0.0f;
+    energyCross_ = 0.0f;
+    clash_ = 0.0f;
 }
 
 void Phaser::setRate (float hz)
@@ -229,6 +244,10 @@ void Phaser::processBlock (juce::AudioBuffer<float>& buffer)
     const float centreHz = std::sqrt (kMinCutoffHz * kMaxCutoffHz);
     const float halfSpan = 0.5f * std::log (kMaxCutoffHz / kMinCutoffHz);
     const float maxCutoff = static_cast<float> (sampleRate_) * 0.45f;
+    const float channelScale = 1.0f / static_cast<float> (numChannels);
+
+    std::array<float, 2> dryValues {};
+    std::array<float, 2> wetValues {};
 
     for (int sample = 0; sample < numSamples; ++sample)
     {
@@ -251,21 +270,65 @@ void Phaser::processBlock (juce::AudioBuffer<float>& buffer)
 
         lfo_.advance();
 
-        // Plain dry/wet crossfade. The notches are deepest at 50 %; above
-        // that the dry signal fades out and the effect becomes mostly phase
-        // shift, which is nearly inaudible at 100 %.
-        const float wetGain = mixSmoothed_.getNextValue();
-        const float dryGain = 1.0f - wetGain;
+        // Run every channel through the cascade before choosing the wet gain so
+        // both channels share one clash estimate and keep the stereo image.
+        float frameDrySq = 0.0f;
+        float frameWetSq = 0.0f;
+        float frameCross = 0.0f;
 
         for (int channel = 0; channel < numChannels; ++channel)
         {
+            const auto index = static_cast<size_t> (channel);
             const float dry = buffer.getSample (channel, sample);
             float wet = dry;
 
             for (auto& filter : filters_)
                 wet = filter.processSample (channel, wet);
 
-            buffer.setSample (channel, sample, dry * dryGain + wet * wetGain);
+            dryValues[index] = dry;
+            wetValues[index] = wet;
+
+            frameDrySq += dry * dry;
+            frameWetSq += wet * wet;
+            frameCross += dry * wet;
+        }
+
+        energyDry_ += (frameDrySq * channelScale - energyDry_) * detectorCoeff_;
+        energyWet_ += (frameWetSq * channelScale - energyWet_) * detectorCoeff_;
+        energyCross_ += (frameCross * channelScale - energyCross_) * detectorCoeff_;
+
+        // Normalised correlation: +1 means dry and wet are in phase, -1 means
+        // they clash at 180 degrees. Map it to 0..1 so an in-phase signal leaves
+        // the dry alone and a full anti-phase clash reaches the wet target.
+        float clashTarget = 0.0f;
+        const float denominator = std::sqrt (energyDry_ * energyWet_);
+
+        if (denominator > 1.0e-9f)
+        {
+            const float correlation =
+                juce::jlimit (-1.0f, 1.0f, energyCross_ / denominator);
+            clashTarget = 0.5f * (1.0f - correlation);
+        }
+
+        const float clashCoeff = clashTarget > clash_ ? clashAttackCoeff_
+                                                      : clashReleaseCoeff_;
+        clash_ += (clashTarget - clash_) * clashCoeff;
+        clash_ = juce::jlimit (0.0f, 1.0f, clash_);
+
+        // Add the all-pass signal in proportion to the clash, then compensate
+        // the sum by 1 / (1 + wet). At the 180 degree point wet reaches the
+        // full Mix amount and the output nulls; the compensation means the
+        // detector lag can never turn the add into a level surge, and the
+        // in-phase regions stay at the dry level instead of a bare all-pass.
+        const float wetGain = mixSmoothed_.getNextValue() * clash_;
+        const float compensation = 1.0f / (1.0f + wetGain);
+
+        for (int channel = 0; channel < numChannels; ++channel)
+        {
+            const auto index = static_cast<size_t> (channel);
+            buffer.setSample (channel, sample,
+                              (dryValues[index] + wetGain * wetValues[index])
+                                  * compensation);
         }
 
         updateCounter_ = (updateCounter_ + 1) % kCoefficientUpdateInterval;

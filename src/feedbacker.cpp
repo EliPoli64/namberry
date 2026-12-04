@@ -46,6 +46,10 @@ void Feedbacker::reset()
     playing_ = false;
     holdCounter_ = 0;
     wetGate_ = 0.0f;
+    holdLatched_ = false;
+    autoArmed_ = false;
+    holdGate_ = 0.0f;
+    autoGate_ = bypassed_ ? 0.0f : 1.0f;
 
     lowpass_ = 0.0f;
     dcX_ = 0.0f;
@@ -76,6 +80,10 @@ void Feedbacker::updateCoefficients()
     delaySmoothCoef_ = timeCoef (20.0f, sr);
     wetGateCoefClose_ = timeCoef (5.0f, sr);
     wetGateCoefOpen_ = timeCoef (100.0f, sr);
+    wetGateCoefHoldOpen_ = timeCoef (8.0f, sr);
+    holdGateCoefOpen_ = timeCoef (8.0f, sr);
+    holdGateCoefClose_ = timeCoef (5.0f, sr);
+    autoGateCoef_ = timeCoef (15.0f, sr);
 
     updateBloomCoefficient();
     updateToneCoefficient();
@@ -328,9 +336,6 @@ void Feedbacker::runPitchDetection()
 
 void Feedbacker::processBlock (juce::AudioBuffer<float>& buffer)
 {
-    if (bypassed_)
-        return;
-
     const int numSamples = buffer.getNumSamples();
     const int numChannels = juce::jmin (2, buffer.getNumChannels());
 
@@ -341,6 +346,14 @@ void Feedbacker::processBlock (juce::AudioBuffer<float>& buffer)
 
     for (int sample = 0; sample < numSamples; ++sample)
     {
+        // BYP only mutes the automatic path. The loop, tracker and HOLD stay
+        // alive underneath, and HOLD uses its own gate so bypass never affects
+        // the hold button.
+        if (bypassed_)
+            autoGate_ = 0.0f;
+        else
+            autoGate_ += (1.0f - autoGate_) * autoGateCoef_;
+
         const float left = buffer.getSample (0, sample);
         const float right = numChannels > 1 ? buffer.getSample (1, sample) : left;
         const float mono = 0.5f * (left + right);
@@ -349,7 +362,8 @@ void Feedbacker::processBlock (juce::AudioBuffer<float>& buffer)
         const float magnitude = std::abs (mono);
         env_ += (magnitude > env_ ? envAttackCoef_ : envReleaseCoef_) * (magnitude - env_);
 
-        // 2. Playing detector with hysteresis and hold.
+        // 2. Playing detector with hysteresis and hold. This is the sensitivity
+        // that drives both auto-engage and the HOLD start gate.
         const bool wasPlaying = playing_;
 
         if (env_ > thresholdHigh_)
@@ -365,12 +379,37 @@ void Feedbacker::processBlock (juce::AudioBuffer<float>& buffer)
                 playing_ = false;
         }
 
-        if (playing_ && ! wasPlaying && ! holdNote_)
+        if (playing_)
+            autoArmed_ = true;
+
+        // 3. HOLD latch. It is momentary, but only starts while a note is
+        // present (the Sensitivity threshold) or while the loop is already
+        // running. Once latched it opens instantly and overrides both the
+        // playing detector and BYP.
+        const bool holdGateOpen = playing_
+                               || env_ > thresholdLow_
+                               || wetGate_ > 0.25f;
+
+        if (! holdNote_)
+        {
+            if (holdLatched_)
+                autoArmed_ = false; // releasing a real hold stops the sustain
+
+            holdLatched_ = false;
+        }
+        else if (holdLatched_ || holdGateOpen)
+        {
+            holdLatched_ = true;
+        }
+
+        const bool holdActive = holdLatched_;
+
+        if (playing_ && ! wasPlaying && ! holdActive)
             resetPitchTracking();
 
-        // 3. Pitch latching: only listen while the player is actually playing.
+        // 4. Pitch latching: only listen while the player is actually playing.
         // Holding a note freezes the tracker immediately.
-        if (playing_ && ! holdNote_)
+        if (playing_ && ! holdActive)
         {
             pushPitchSample (mono);
 
@@ -383,20 +422,20 @@ void Feedbacker::processBlock (juce::AudioBuffer<float>& buffer)
             }
         }
 
-        // 4. Loop gain: manual Hold is the only way to create feedback. While
-        // held it blooms; while not held the loop stays ducked.
+        // 5. Loop gain. Auto-engage only after a real note and only once the
+        // playing detector releases; HOLD overrides the detector instantly.
+        const bool autoEngaged = ! bypassed_ && autoArmed_
+                              && ! playing_ && ! holdActive;
+        const bool circuitActive = holdActive || autoEngaged;
         const float holdGain = juce::jmax (1.02f, sustain_);
-        const bool sustainActive = holdNote_ && ! playing_;
-        const float targetFeedback = holdNote_
-            ? (playing_ ? duck_ : holdGain)
-            : duck_;
+        const float targetFeedback = circuitActive ? holdGain : duck_;
         const float feedbackCoef = targetFeedback > feedback_ ? bloomCoef_ : duckCoef_;
         feedback_ += feedbackCoef * (targetFeedback - feedback_);
 
         delaySamples_ += delaySmoothCoef_ * (targetDelaySamples_ - delaySamples_);
         delaySamples_ = juce::jlimit (1.0f, (float) bufferSize - 2.0f, delaySamples_);
 
-        // 5. Fractional delay read.
+        // 6. Fractional delay read.
         float readPos = (float) writePos_ - delaySamples_;
 
         if (readPos < 0.0f)
@@ -409,7 +448,7 @@ void Feedbacker::processBlock (juce::AudioBuffer<float>& buffer)
         float wet = loopBuffer_[(size_t) i0]
                   + fraction * (loopBuffer_[(size_t) i1] - loopBuffer_[(size_t) i0]);
 
-        // 6. In-loop tone, DC blocking and unity-small-signal saturation.
+        // 7. In-loop tone, DC blocking and unity-small-signal saturation.
         lowpass_ += lowpassCoef_ * (wet - lowpass_);
         wet = lowpass_;
 
@@ -420,28 +459,35 @@ void Feedbacker::processBlock (juce::AudioBuffer<float>& buffer)
 
         wet = std::tanh (drive_ * wet) / drive_;
 
-        // 7. Close the loop. A tiny noise seed lets silence bloom. While Hold
-        // is pressed, stop recording new input so the held note stays put.
+        // 8. Close the loop. A tiny noise seed lets silence bloom. While a
+        // latched HOLD is active, stop recording new input so the held note
+        // stays put.
         const float seed = (random_.nextFloat() * 2.0f - 1.0f) * 1.0e-5f;
-        const float loopInput = holdNote_ ? 0.0f : mono;
+        const float loopInput = holdActive ? 0.0f : mono;
         loopBuffer_[(size_t) writePos_] = loopInput + feedback_ * wet + seed;
         writePos_ = (writePos_ + 1) % bufferSize;
 
         const float wetOut = wet * drive_;
 
-        // Keep the effect out of the way while the guitarist is playing; the
-        // dry signal stays at unity and the loop is only mixed in once the
-        // note is released or Hold is pressed.
-        const float wetTarget = sustainActive ? 1.0f : 0.0f;
-        const float gateCoef = wetTarget < wetGate_ ? wetGateCoefClose_ : wetGateCoefOpen_;
+        // The wet path opens for either path. HOLD opens faster (it is the
+        // "right now" action); auto-engage keeps its slow ease-in.
+        const float wetTarget = circuitActive ? 1.0f : 0.0f;
+        const float openCoef = holdActive ? wetGateCoefHoldOpen_
+                                          : wetGateCoefOpen_;
+        const float gateCoef = wetTarget < wetGate_ ? wetGateCoefClose_ : openCoef;
         wetGate_ += gateCoef * (wetTarget - wetGate_);
+
+        const float holdCoef = holdActive ? holdGateCoefOpen_ : holdGateCoefClose_;
+        holdGate_ += ((holdActive ? 1.0f : 0.0f) - holdGate_) * holdCoef;
 
         // Ease the wet path in with the loop gain, not with the gate alone:
         // the effect stays quiet until the loop has actually started to bloom.
         const float gainRange = juce::jmax (0.001f, holdGain - duck_);
         const float bloomAmount = juce::jlimit (0.0f, 1.0f,
                                                 (feedback_ - duck_) / gainRange);
-        const float mix = mixSmoothed_.getNextValue() * wetGate_ * bloomAmount;
+        const float pathGate = juce::jmax (autoGate_, holdGate_);
+        const float mix = mixSmoothed_.getNextValue() * wetGate_ * bloomAmount
+                        * pathGate;
 
         buffer.setSample (0, sample, left * (1.0f - mix) + wetOut * mix);
 

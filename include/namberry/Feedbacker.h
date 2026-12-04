@@ -11,14 +11,20 @@ namespace namberry {
 
 /// Envelope-driven feedbacker/sustainer.
 ///
-/// The loop gain follows the dry input envelope: it ducks quickly while the
-/// guitarist is playing and blooms slowly once the note decays. A momentary
-/// Hold button can freeze the current note manually. The wet path is muted
-/// while playing, so the effect only becomes audible after the note is
-/// released or Hold is pressed. A pitch tracker is fed only while the detector
-/// says the player is playing, so the loop latches onto the last note and keeps
-/// ringing at that pitch. The loop is mono-summed and written to both output
-/// channels so the sustain stays centred.
+/// The loop has two ways to activate:
+///
+/// - Automatic: while the BYP footswitch is active (not bypassed) the pedal is
+///   bypassed during playing and blooms as soon as the Sensitivity-driven
+///   playing detector releases, so the last note sustains when you stop.
+/// - HOLD: a momentary, Sensitivity-gated override. While a note is present it
+///   latches and opens the circuit instantly, even if you keep playing. It
+///   works whether or not automatic sustain is enabled, and bypass never
+///   affects it. Releasing HOLD stops the sustain.
+///
+/// A pitch tracker is fed while the detector says the player is playing, so the
+/// loop latches onto the last note and keeps ringing at that pitch. The loop is
+/// mono-summed and written to both output channels so the sustain stays
+/// centred.
 class Feedbacker
 {
 public:
@@ -28,8 +34,10 @@ public:
 
     void setBypass (bool bypassed)
     {
+        // BYP only disables the automatic sustain. HOLD is independent, so
+        // never reset the loop on a bypass toggle.
         if (bypassed && ! bypassed_)
-            reset();
+            autoGate_ = 0.0f;
 
         bypassed_ = bypassed;
     }
@@ -48,6 +56,9 @@ public:
     /// Latest latched loop pitch, exposed for diagnostics and tests.
     float getTargetFrequencyHz() const { return targetFrequencyHz_; }
 
+    /// Latest smoothed loop gain, exposed for diagnostics and tests.
+    float getLoopGain() const { return feedback_; }
+
 private:
     void updateCoefficients();
     void updateBloomCoefficient();
@@ -60,6 +71,18 @@ private:
 
     double sampleRate_ = 44100.0;
     bool bypassed_ = true;
+
+    // Automatic-path output gate. BYP mutes it instantly (auto-sustain off)
+    // but the loop keeps running; un-bypassing fades it back in. HOLD uses
+    // holdGate_ instead, so it stays audible while BYP is on.
+    float autoGate_ = 0.0f;
+    float autoGateCoef_ = 0.0f;
+
+    // HOLD output gate. Smoothed so taking over from, or handing back to, the
+    // automatic path cannot click.
+    float holdGate_ = 0.0f;
+    float holdGateCoefOpen_ = 0.0f;
+    float holdGateCoefClose_ = 0.0f;
 
     // Loop delay line and smoothed loop gain.
     std::vector<float> loopBuffer_;
@@ -89,6 +112,7 @@ private:
     float duckCoef_ = 0.0f;
     float bloomCoef_ = 0.0f;
     float wetGateCoefOpen_ = 0.0f;
+    float wetGateCoefHoldOpen_ = 0.0f;
     float wetGateCoefClose_ = 0.0f;
     float wetGate_ = 0.0f;
     float thresholdHigh_ = 0.03f;
@@ -97,6 +121,11 @@ private:
     int holdCounter_ = 0;
     bool playing_ = false;
     bool holdNote_ = false;
+
+    // HOLD is latched only while a note is present (Sensitivity gate), and
+    // auto-engage is armed only after a real note so silence cannot bloom.
+    bool holdLatched_ = false;
+    bool autoArmed_ = false;
 
     // In-loop tone and DC blocking.
     float lowpass_ = 0.0f;
