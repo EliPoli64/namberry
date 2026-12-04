@@ -450,6 +450,8 @@ Three-voice stereo chorus:
 - 120°-spread sine voices panned left/centre/right,
 - slow wide LFO plus a fast shallow LFO (6× rate, clamped 2–8 Hz),
 - 5–30 ms centre delay,
+- depth sweep is half the original excursion, so the Depth knob stays musical
+  across its whole range (default 20 %),
 - BBD-style wet filtering: 120 Hz high-pass, 5.5 kHz low-pass, gentle
   saturation,
 - feedback 0–70 %,

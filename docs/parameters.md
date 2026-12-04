@@ -259,7 +259,7 @@ signal. The parameter ID, range and default are unchanged.
 | ID | Type | Range | Default |
 |---|---|---|---|
 | `chorusRate` | float | 0.1…5 Hz | 0.8 |
-| `chorusDepth` | float | 0…100 % | 50 |
+| `chorusDepth` | float | 0…100 % | 20 |
 | `chorusFeedback` | float | 0…70 % | 15 |
 | `chorusDelay` | float | 5…30 ms | 15 |
 | `chorusMix` | float | 0…100 % | 50 |

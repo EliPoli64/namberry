@@ -347,6 +347,31 @@ public:
         if (isButtonDown)      base = base.darker (0.25f);
         else if (isMouseOver)  base = base.brighter (0.10f);
 
+        // Header actions (PRESET / MIDI): a softer, elevated pill with a
+        // highlight, a drop shadow and an accent border while toggled.
+        if (static_cast<bool> (button.getProperties().getWithDefault ("headerButton", false)))
+        {
+            const bool on = button.getToggleState();
+            constexpr float corner = 12.0f;
+
+            g.setColour (juce::Colours::black.withAlpha (0.16f));
+            g.fillRoundedRectangle (bounds.translated (0.0f, 2.0f), corner);
+
+            g.setGradientFill (juce::ColourGradient (
+                base.brighter (on ? 0.10f : 0.22f), bounds.getX(), bounds.getY(),
+                base.darker (on ? 0.18f : 0.07f), bounds.getX(), bounds.getBottom(), false));
+            g.fillRoundedRectangle (bounds, corner);
+
+            g.setColour ((on ? juce::Colour (kAccent).brighter (0.35f)
+                             : juce::Colour (kPanelLineStrong)).withAlpha (0.9f));
+            g.drawRoundedRectangle (bounds, corner, 1.0f);
+
+            g.setColour (juce::Colours::white.withAlpha (on ? 0.20f : 0.60f));
+            g.drawHorizontalLine ((int) bounds.getY() + 2,
+                                  bounds.getX() + 12.0f, bounds.getRight() - 12.0f);
+            return;
+        }
+
         g.setGradientFill (juce::ColourGradient (
             base.brighter (0.12f), bounds.getX(), bounds.getY(),
             base.darker (0.16f), bounds.getX(), bounds.getBottom(), false));
@@ -360,6 +385,15 @@ public:
                               bounds.getX() + 6.0f, bounds.getRight() - 6.0f);
     }
 
+    juce::Font getTextButtonFont (juce::TextButton& button, int buttonHeight) override
+    {
+        if (static_cast<bool> (button.getProperties().getWithDefault ("headerButton", false)))
+            return baumansFont (juce::jlimit (13.0f, 16.0f, (float) buttonHeight * 0.36f))
+                       .withExtraKerningFactor (0.10f);
+
+        return juce::LookAndFeel_V4::getTextButtonFont (button, buttonHeight);
+    }
+
     juce::Font getLabelFont (juce::Label& label) override
     {
         // Bigger numeric readouts for the rack controls.
@@ -369,7 +403,7 @@ public:
 
     int getTabButtonBestWidth (juce::TabBarButton&, int tabDepth) override
     {
-        // Compact horizontal tab size for the top tab bar.
+        // Compact horizontal tab size for the bottom tab bar.
         return tabDepth + 92;
     }
 
@@ -3807,6 +3841,40 @@ private:
 };
 
 //==============================================================================
+/// Compact polarity toggle. The phase-invert glyph (a circle crossed by a
+/// diagonal line) is drawn as vectors so it never depends on a font's Ø glyph.
+class PolarityButton : public juce::TextButton
+{
+public:
+    PolarityButton()
+    {
+        setButtonText ({});
+    }
+
+    void paintButton (juce::Graphics& g, bool isMouseOver, bool isButtonDown) override
+    {
+        getLookAndFeel().drawButtonBackground (
+            g, *this,
+            findColour (getToggleState() ? buttonOnColourId : buttonColourId),
+            isMouseOver, isButtonDown);
+
+        auto icon = getLocalBounds().toFloat().reduced (5.0f);
+        const auto diameter = juce::jmin (icon.getWidth(), icon.getHeight());
+        const auto circle = juce::Rectangle<float> (diameter, diameter)
+                                .withCentre (icon.getCentre());
+
+        g.setColour (findColour (getToggleState() ? textColourOnId : textColourOffId));
+        g.drawEllipse (circle, 1.6f);
+
+        // Phase-invert slash: upper right to lower left.
+        const auto reach = diameter * 0.36f;
+        g.drawLine (circle.getCentreX() + reach, circle.getCentreY() - reach,
+                    circle.getCentreX() - reach, circle.getCentreY() + reach,
+                    1.6f);
+    }
+};
+
+//==============================================================================
 /// An IR picker row: an LCD screen that opens the folder popup, a Load button
 /// for the system file chooser, arrows and drag-and-drop. Used by both cabinet
 /// slots and the single-slot reverb IR pedal.
@@ -3835,7 +3903,7 @@ public:
 
         if (state != nullptr && polarityParamId.isNotEmpty())
         {
-            polarityButton_ = std::make_unique<juce::TextButton> ("\xc3\x98");
+            polarityButton_ = std::make_unique<PolarityButton>();
             polarityButton_->setName (polarityParamId);
             polarityButton_->setClickingTogglesState (true);
             polarityButton_->setTooltip ("Invert this IR's polarity");
@@ -4377,7 +4445,7 @@ private:
 //==============================================================================
 NAMBerryEditor::NAMBerryEditor (NAMBerryProcessor& p)
     : AudioProcessorEditor (&p), processor_ (p),
-      tabBar_ (juce::TabbedButtonBar::TabsAtTop)
+      tabBar_ (juce::TabbedButtonBar::TabsAtBottom)
 {
     lnf_ = std::make_unique<HardwareLookAndFeel>();
     setLookAndFeel (lnf_.get());
@@ -4394,11 +4462,13 @@ NAMBerryEditor::NAMBerryEditor (NAMBerryProcessor& p)
                             .getRawParameterValue ("reducedMotion");
 
     addAndMakeVisible (presetButton_);
+    presetButton_.getProperties().set ("headerButton", true);
     presetButton_.setButtonText ("PRESET");
     presetButton_.setTooltip ("Save or load a NAMBerry preset");
     presetButton_.onClick = [this] { showPresetMenu(); };
 
     addAndMakeVisible (midiButton_);
+    midiButton_.getProperties().set ("headerButton", true);
     midiButton_.setButtonText ("MIDI");
     midiButton_.setTooltip ("Map MIDI controllers to any parameter. Right-click a "
                             "control for a shortcut to learn or unmap just that one");
@@ -5415,29 +5485,29 @@ void NAMBerryEditor::resized()
     if (headerTuner_ != nullptr)
         headerTuner_->setBounds (tunerArea);
 
-    // Global controls share the top row with the section tabs: Input Gain at
-    // the input (left edge), Room / Master at the output (right edge), and the
-    // tab bar centred between them.
-    constexpr int topRowHeight = 108;
+    // Global controls share the bottom strip with the section tabs: Input Gain
+    // at the input (left edge), Room / Master at the output (right edge), and
+    // the tab bar centred between them below the tabbed content.
+    constexpr int bottomRowHeight = 108;
     constexpr int tabHeight = 64;
     constexpr int knobHeight = ParamControl::cellHeight;
     constexpr int knobWidth = ParamControl::cellWidth;
     constexpr int sidePodWidth = knobWidth * 2 + 16;
 
-    auto topRow = r.removeFromTop (topRowHeight);
-    const int knobY = topRow.getY() + (topRow.getHeight() - knobHeight) / 2;
+    auto bottomRow = r.removeFromBottom (bottomRowHeight);
+    const int knobY = bottomRow.getY() + (bottomRow.getHeight() - knobHeight) / 2;
 
     if (inputGainKnob_ != nullptr)
-        inputGainKnob_->setBounds (topRow.getX() + 10, knobY, knobWidth, knobHeight);
+        inputGainKnob_->setBounds (bottomRow.getX() + 10, knobY, knobWidth, knobHeight);
 
     if (bottomKnobs_ != nullptr)
-        bottomKnobs_->setBounds (topRow.getRight() - 10 - sidePodWidth, knobY,
+        bottomKnobs_->setBounds (bottomRow.getRight() - 10 - sidePodWidth, knobY,
                                  sidePodWidth, knobHeight);
 
     // Measure the tab bar's natural width at a generous width first, then
     // shrink and centre the bar so the buttons never drift off-centre.
-    tabBar_.setBounds (topRow.withSizeKeepingCentre (
-        juce::jmin (900, topRow.getWidth() - 32), tabHeight));
+    tabBar_.setBounds (bottomRow.withSizeKeepingCentre (
+        juce::jmin (900, bottomRow.getWidth() - 32), tabHeight));
 
     int minX = tabBar_.getWidth();
     int maxRight = 0;
@@ -5451,15 +5521,15 @@ void NAMBerryEditor::resized()
             }
 
     const int naturalWidth = juce::jmax (0, maxRight - minX);
-    const int leftEdge = topRow.getX() + 10 + knobWidth + 12;
-    const int rightEdge = topRow.getRight() - 10 - sidePodWidth - 12;
+    const int leftEdge = bottomRow.getX() + 10 + knobWidth + 12;
+    const int rightEdge = bottomRow.getRight() - 10 - sidePodWidth - 12;
     const int available = juce::jmax (240, rightEdge - leftEdge);
     const int barWidth = juce::jlimit (240, available,
                                        naturalWidth > 0 ? naturalWidth : 660);
     const int barX = juce::jlimit (leftEdge, juce::jmax (leftEdge, rightEdge - barWidth),
-                                   topRow.getX() + (topRow.getWidth() - barWidth) / 2);
+                                   bottomRow.getX() + (bottomRow.getWidth() - barWidth) / 2);
 
-    tabBar_.setBounds (barX, topRow.getY() + (topRowHeight - tabHeight) / 2,
+    tabBar_.setBounds (barX, bottomRow.getY() + (bottomRowHeight - tabHeight) / 2,
                        barWidth, tabHeight);
 
     viewport_.setBounds (r.reduced (6, 4));

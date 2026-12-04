@@ -17,11 +17,11 @@ context only.
 ┌──────────────────────────────────────────────────────────────────────┐
 │ Header: wordmark · tuner · Performance · MIDI · PRESET              │
 ├──────────────────────────────────────────────────────────────────────┤
-│ Top control row: Input Gain · seven tabs · Room · Master            │
-├──────────────────────────────────────────────────────────────────────┤
 │                                                                      │
 │  Active tab content (horizontally scrollable viewport if narrow)     │
 │                                                                      │
+├──────────────────────────────────────────────────────────────────────┤
+│ Bottom control row: Input Gain · seven tabs · Room · Master         │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -30,8 +30,8 @@ context only.
   Narrower windows use a scrollable viewport.
 - The header is light and carries the coloured wordmark, the tuner, the
   **Performance** toggle, the **MIDI** button and the **PRESET** menu.
-- Input Gain sits at the left end of the tab row; Room and Master sit at the
-  right end.
+- Input Gain sits at the left end of the bottom tab row; Room and Master sit
+  at the right end.
 
 ## Tabs
 

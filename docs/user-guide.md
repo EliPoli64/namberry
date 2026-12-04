@@ -471,7 +471,7 @@ tone-shaping controls. Each slot keeps its own last-used folder and preset path.
 
 ## Room
 
-**Room** lives in the top control row beside the tabs and the Master Output.
+**Room** lives in the bottom control row beside the tabs and the Master Output.
 
 - 0 % is an exact passthrough and the default.
 - Higher values fade in a short, dark stereo tail without changing the dry

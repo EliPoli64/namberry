@@ -35,8 +35,10 @@ public:
 private:
     static constexpr int kNumVoices = 3;
     static constexpr float kMaxDelayMs = 40.0f;
-    static constexpr float kSlowDepthMs = 3.2f;
-    static constexpr float kFastDepthMs = 1.0f;
+    // The sweep is deliberately gentle: these are half the original modulation
+    // excursions so the Depth knob covers a usable chorus/vibrato range.
+    static constexpr float kSlowDepthMs = 1.6f;
+    static constexpr float kFastDepthMs = 0.5f;
     static constexpr float kFastRateMultiplier = 6.0f;
     static constexpr float kToneHighPassHz = 120.0f;
     static constexpr float kToneLowPassHz = 5500.0f;
@@ -58,7 +60,7 @@ private:
     juce::SmoothedValue<float> stereoSmoothed_;
 
     float baseDelayMs_ = 15.0f;
-    float depth_ = 0.5f;
+    float depth_ = 0.2f;
     float feedback_ = 0.15f;
     float mix_ = 0.5f;
     bool stereo_ = true;

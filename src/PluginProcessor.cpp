@@ -271,7 +271,7 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
         juce::AudioParameterFloatAttributes().withLabel ("Hz")));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         "chorusDepth", "Chorus Depth",
-        juce::NormalisableRange<float>(0.0f, 100.0f, 1.0f), 50.0f,
+        juce::NormalisableRange<float>(0.0f, 100.0f, 1.0f), 20.0f,
         juce::AudioParameterFloatAttributes().withLabel ("%")));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         "chorusFeedback", "Chorus Feedback",

@@ -21,7 +21,7 @@
 > FX, Envelope/Phase, Boost and Post FX, an amplifier head on the Amp tab (tolex,
 > gold faceplate, grille cloth with the model display, jewel pilot light), and
 > brushed-aluminium rack units for the Post EQ and the IR cabinet loader. The tab
-> bar is centred in a top control row that also carries **Input Gain** at the left
+> bar is centred in a bottom control row that also carries **Input Gain** at the left
 > end and **Room** / **Master** at the right end. The editor opens on the **Amp**
 > tab. Cabinet and reverb IR rows carry a **Ø** polarity toggle. Filenames, the
 > tuner and the EQ graph use dark LCD readouts for visibility on every chassis
