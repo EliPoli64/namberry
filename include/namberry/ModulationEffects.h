@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cmath>
+#include <vector>
 
 namespace namberry {
 
@@ -35,16 +36,13 @@ private:
 };
 
 //==============================================================================
-/// Stereo fractional delay with LFO modulation, feedback and dry/wet mix.
-/// Chorus and flanger are configured instances of this core.
-class ModulatedDelay
+/// BBD-style flanger with an exponential delay sweep. A sine LFO moves the
+/// delay time by a musical interval around Manual, the feedback path is
+/// damped, DC-blocked and softly limited, and Mix fades to an equal-level
+/// dry/wet blend at the parameter's 50 % maximum.
+class Flanger
 {
 public:
-    ModulatedDelay (float maxDelayMs,
-                    ModulationLfo::Waveform waveform,
-                    float phaseOffset,
-                    float depthRangeMs);
-
     void prepare (const juce::dsp::ProcessSpec& spec);
     void reset();
     void processBlock (juce::AudioBuffer<float>& buffer);
@@ -54,25 +52,40 @@ public:
     void setDepthPercent (float percent);
     void setFeedbackPercent (float percent);
     void setMixPercent (float percent);
+    void setDamping (float hz);
 
 private:
-    float maxDelayMs_ = 40.0f;
-    float phaseOffset_ = 0.0f;
-    float depthRangeMs_ = 5.0f;
+    static constexpr int kMaxChannels = 2;
+    static constexpr float kMaxDelayMs = 40.0f;
+    static constexpr float kMaxSweepOctaves = 1.5f;
+    static constexpr float kDefaultDampingHz = 6000.0f;
+    static constexpr float kDcCoefficient = 0.995f;
+    static constexpr float kDelaySmoothingSeconds = 0.012f;
+
     double sampleRate_ = 44100.0;
+    float maxDelaySamples_ = 1.0f;
+    float delaySmoothCoefficient_ = 0.0f;
+    float dampingCoefficient_ = 0.0f;
 
-    ModulationLfo lfo_;
-    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> delayLine_;
+    ModulationLfo lfo_ { ModulationLfo::Waveform::sine };
 
-    juce::SmoothedValue<float> baseDelaySmoothed_;
+    std::array<std::vector<float>, kMaxChannels> buffers_;
+    size_t writePos_ = 0;
+
+    float delaySamples_ = 1.0f;
+    std::array<float, kMaxChannels> dampingState_ {};
+    std::array<float, kMaxChannels> dcX_ {};
+    std::array<float, kMaxChannels> dcY_ {};
+
     juce::SmoothedValue<float> depthSmoothed_;
     juce::SmoothedValue<float> feedbackSmoothed_;
     juce::SmoothedValue<float> mixSmoothed_;
 
-    float baseDelayMs_ = 15.0f;
-    float depth_ = 0.5f;
-    float feedback_ = 0.0f;
-    float mix_ = 0.5f;
+    float baseDelayMs_ = 2.0f;
+    float depth_ = 0.6f;
+    float feedback_ = 0.4f;
+    float mix_ = 1.0f;
+    float dampingHz_ = kDefaultDampingHz;
 };
 
 //==============================================================================

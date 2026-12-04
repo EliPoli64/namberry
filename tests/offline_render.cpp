@@ -899,6 +899,88 @@ int runReverbDryTest()
     return passed ? 0 : 2;
 }
 
+int runReverbToneTest()
+{
+    constexpr double sampleRate = 48000.0;
+    constexpr int blockSize = 512;
+
+    auto render = [&] (float tone, float mix)
+    {
+        namberry::PostEffects fx;
+        juce::dsp::ProcessSpec spec;
+        spec.sampleRate = sampleRate;
+        spec.maximumBlockSize = blockSize;
+        spec.numChannels = 2;
+
+        fx.prepare (spec);
+        fx.setBypass (false);
+        fx.setChorusBypass (true);
+        fx.setFlangerBypass (true);
+        fx.setDelayBypass (true);
+        fx.setReverbBypass (false);
+        fx.setReverbMix (mix);
+        fx.setReverbDecay (0.7f);
+        fx.setReverbWidth (0.7f);
+        fx.setReverbTone (tone);
+
+        juce::AudioBuffer<float> buffer (2, blockSize);
+        juce::MidiBuffer midi;
+        double index = 0.0;
+        double sumSquares = 0.0;
+        int count = 0;
+
+        for (int block = 0; block < 40; ++block)
+        {
+            for (int i = 0; i < blockSize; ++i, ++index)
+            {
+                const float input = 0.2f * static_cast<float> (
+                    std::sin (2.0 * juce::MathConstants<double>::pi * 6000.0
+                              * index / sampleRate));
+                buffer.setSample (0, i, input);
+                buffer.setSample (1, i, input);
+            }
+
+            fx.processBlock (buffer, midi);
+
+            if (block >= 20)
+            {
+                for (int ch = 0; ch < 2; ++ch)
+                    for (int i = 0; i < blockSize; ++i)
+                    {
+                        const float x = buffer.getSample (ch, i);
+                        sumSquares += static_cast<double> (x) * x;
+                        ++count;
+                    }
+            }
+        }
+
+        return static_cast<float> (std::sqrt (sumSquares / juce::jmax (1, count)));
+    };
+
+    const float dark = render (-100.0f, 1.0f);
+    const float neutral = render (0.0f, 1.0f);
+    const float bright = render (100.0f, 1.0f);
+
+    // At 0 % Mix the dry 6 kHz tone must pass untouched, whatever the Tone.
+    const float dry = render (-100.0f, 0.0f);
+    const float expectedDryRms = 0.2f / std::sqrt (2.0f);
+
+    const bool finite = std::isfinite (dark) && std::isfinite (neutral)
+                     && std::isfinite (bright) && std::isfinite (dry);
+    const bool darkOk = dark < neutral * 0.5f;
+    const bool brightOk = bright > dark * 1.5f;
+    const bool dryOk = std::abs (dry - expectedDryRms) < 0.01f;
+    const bool passed = finite && darkOk && brightOk && dryOk;
+
+    std::cout << "reverb tone dark=" << dark
+              << " neutral=" << neutral
+              << " bright=" << bright
+              << " dry=" << dry
+              << " " << (passed ? "PASS" : "FAIL") << "\n";
+
+    return passed ? 0 : 2;
+}
+
 int runReverbIrTest()
 {
     constexpr double sampleRate = 48000.0;
@@ -2089,6 +2171,72 @@ int runModulationTest()
     fx.setFlangerMix (50.0f);
     const auto flanger = render (8);
 
+    // A 0 % flanger mix must be a bit-transparent dry pass-through, and the
+    // exponential sweep must stay bounded at the extreme of every control.
+    auto renderFlanger = [&] (float depth, float manualMs, float feedback,
+                              float mix, juce::AudioBuffer<float>& inputCopy)
+    {
+        namberry::Flanger unit;
+        unit.prepare (spec);
+        unit.setRate (10.0f);
+        unit.setDepthPercent (depth);
+        unit.setBaseDelayMs (manualMs);
+        unit.setFeedbackPercent (feedback);
+        unit.setMixPercent (mix);
+
+        double index = 0.0;
+        float peak = 0.0f;
+        bool finite = true;
+
+        for (int block = 0; block < 8; ++block)
+        {
+            for (int i = 0; i < blockSize; ++i, ++index)
+            {
+                const float input = 0.25f * static_cast<float> (
+                    std::sin (2.0 * juce::MathConstants<double>::pi * 220.0
+                              * index / sampleRate));
+                inputCopy.setSample (0, i, input);
+                inputCopy.setSample (1, i, input);
+            }
+
+            unit.processBlock (inputCopy);
+
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < blockSize; ++i)
+                {
+                    const float x = inputCopy.getSample (ch, i);
+                    finite = finite && std::isfinite (x);
+                    peak = juce::jmax (peak, std::abs (x));
+                }
+        }
+
+        return std::pair<bool, float> { finite, peak };
+    };
+
+    juce::AudioBuffer<float> flangerDryBuffer (2, blockSize);
+    const auto flangerDry = renderFlanger (100.0f, 10.0f, 95.0f, 0.0f, flangerDryBuffer);
+
+    juce::AudioBuffer<float> flangerExtremeBuffer (2, blockSize);
+    const auto flangerExtreme =
+        renderFlanger (100.0f, 10.0f, 95.0f, 50.0f, flangerExtremeBuffer);
+
+    bool flangerMixZeroOk = true;
+    const double lastBlockStart = 7.0 * blockSize;
+
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < blockSize; ++i)
+        {
+            const float expected = 0.25f * static_cast<float> (
+                std::sin (2.0 * juce::MathConstants<double>::pi * 220.0
+                          * (lastBlockStart + static_cast<double> (i)) / sampleRate));
+            flangerMixZeroOk = flangerMixZeroOk
+                && std::abs (flangerDryBuffer.getSample (ch, i) - expected) < 1.0e-6f;
+        }
+
+    const bool flangerRangeOk = flangerDry.first
+                             && flangerExtreme.first
+                             && flangerExtreme.second < 4.0f;
+
     bypassAll();
 
     // Phaser was moved out of PostEffects into the pre-amp chain; test it as a
@@ -2218,11 +2366,14 @@ int runModulationTest()
 
     const bool passed = chorus.first && chorus.second > 1.0e-4f
                      && flanger.first && flanger.second > 1.0e-4f
+                     && flangerMixZeroOk && flangerRangeOk
                      && phaserResult.first && phaserResult.second > 1.0e-4f
                      && bypassOk && mixZeroOk && clashOk;
 
     std::cout << "modulation chorus=" << chorus.second
               << " flanger=" << flanger.second
+              << " flangerMixZero=" << (flangerMixZeroOk ? "yes" : "no")
+              << " flangerExtremePeak=" << flangerExtreme.second
               << " phaser=" << phaserResult.second
               << " mixZero=" << (mixZeroOk ? "yes" : "no")
               << " clashMin=" << clashMinRms
@@ -2295,6 +2446,7 @@ int runFxStateMigrationTest()
     for (const auto* id : { "chorusFeedback", "chorusDelay", "flangerManual",
                             "chorusStereo",
                             "delayTone", "delayFuzz",
+                            "reverbTone",
                             "wahBypass", "wahPosition", "wahQ", "wahMix",
                             "autoWahBypass", "autoWahRate", "autoWahDepth",
                             "autoWahFreq", "autoWahQ", "autoWahMix", "autoWahWave",
@@ -2327,6 +2479,7 @@ int runFxStateMigrationTest()
     const float delayPingPong = params.getRawParameterValue ("delayPingPong")->load();
     const float delayTone = params.getRawParameterValue ("delayTone")->load();
     const float delayFuzz = params.getRawParameterValue ("delayFuzz")->load();
+    const float reverbTone = params.getRawParameterValue ("reverbTone")->load();
     const float roomAmount = params.getRawParameterValue ("roomAmount")->load();
     const float wahBypass = params.getRawParameterValue ("wahBypass")->load();
     const float wahPosition = params.getRawParameterValue ("wahPosition")->load();
@@ -2379,6 +2532,7 @@ int runFxStateMigrationTest()
                && delayPingPong > 0.5f
                && std::abs (delayTone) < 0.01f
                && std::abs (delayFuzz) < 0.01f
+               && std::abs (reverbTone) < 0.01f
                && std::abs (roomAmount - 0.0f) < 0.01f
                && wahBypass > 0.5f
                && std::abs (wahPosition - 50.0f) < 0.01f
@@ -2400,7 +2554,7 @@ int runFxStateMigrationTest()
                && boostTabBypass < 0.5f
                && irInvert0 < 0.5f
                && reverbIrLeftInvert < 0.5f
-               && fxVersion == 18
+               && fxVersion == 19
                && oldRoomsRemoved
                && phase90LegacyRemoved;
 
@@ -2469,6 +2623,7 @@ int runFxStateMigrationTest()
               << " delayFeedback=" << delayFeedback
               << " pingPong=" << (delayPingPong > 0.5f ? "yes" : "no")
               << " delayTone=" << delayTone << "/" << delayFuzz
+              << " reverbTone=" << reverbTone
               << " roomAmount=" << roomAmount
               << " wah=" << wahBypass << "/" << wahPosition
               << " boost=" << boostBypass << "/" << boostLevel
@@ -2816,7 +2971,7 @@ int runReverbIrStateTest()
                      && std::abs (migratedLeftCutoff - 3.0f) < 1.0e-4f
                      && std::abs (migratedRightCutoff - 3.0f) < 1.0e-4f
                      && std::abs (migratedLevel) < 1.0e-4f
-                     && version == 18
+                     && version == 19
                      && legacyRemoved
                      && keptBypass < 0.5f
                      && std::abs (keptLeft - 0.3f) < 1.0e-4f
@@ -5034,6 +5189,8 @@ int main (int argc, char** argv)
 
     if (argc > 1 && juce::String (argv[1]) == "--reverb-dry")
         return runReverbDryTest();
+    if (argc > 1 && juce::String (argv[1]) == "--reverb-tone")
+        return runReverbToneTest();
     if (argc > 1 && juce::String (argv[1]) == "--reverb-ir")
         return runReverbIrTest();
     if (argc > 1 && juce::String (argv[1]) == "--reverb-ir-state")

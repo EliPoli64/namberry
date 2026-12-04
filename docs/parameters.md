@@ -296,6 +296,7 @@ signal. The parameter ID, range and default are unchanged.
 | `reverbMix` | float | 0…1 | 0.2 |
 | `reverbDecay` | float | 0…1 | 0.5 |
 | `reverbWidth` | float | 0…1 | 0.7 |
+| `reverbTone` | float | −100…+100 % | 0 |
 | `reverbBypass` | bool | — | on (bypassed) |
 
 ## Reverb IR
@@ -335,7 +336,8 @@ constexpr int kWahBoostStateVersion = 15;
 constexpr int kTabBypassStateVersion = 16;
 constexpr int kPhase90StateVersion = 17;
 constexpr int kFeedbackerStateVersion = 18;
-constexpr int kFxStateVersion = kFeedbackerStateVersion;
+constexpr int kReverbToneStateVersion = 19;
+constexpr int kFxStateVersion = kReverbToneStateVersion;
 ```
 
 ### Migration history
@@ -358,6 +360,7 @@ constexpr int kFxStateVersion = kFeedbackerStateVersion;
 | 16 | Added `envelopePhaseBypass` and `boostTabBypass` (both active by default) |
 | 17 | Replaced the selectable-stage/feedback phaser with a fixed four-stage Phase 90 model; removed `phaserFeedback` and `phaserStages` |
 | 18 | Added the Feedbacker (bypassed by default), its envelope/sustain controls, and the momentary HOLD switch |
+| 19 | Added `reverbTone` (−100…+100 %, default 0) and moved the algorithmic reverb to a wet-only tone-shaped path |
 
 Rules for a new migration:
 

@@ -37,7 +37,7 @@ src/
   signal_spectrum.cpp       lock-free spectrum tap
   ir_loader.cpp             two cabinet IRs + Blend + polarity
   reverb_ir_loader.cpp      two parallel stereo reverb IRs
-  modulation_effects.cpp    shared LFO, flanger delay core, phaser
+  modulation_effects.cpp    shared LFO, flanger, phaser
   chorus_ensemble.cpp       three-voice stereo chorus
   post_effects.cpp          chorus/flanger/delay/reverb wrapper
   room_sim.cpp              short dark stereo ambience

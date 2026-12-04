@@ -465,6 +465,10 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         "reverbWidth", "Reverb Width",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.7f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "reverbTone", "Reverb Tone",
+        juce::NormalisableRange<float>(-100.0f, 100.0f, 1.0f), 0.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("%")));
 
     // ---- Convolution reverb IR (separate Post FX pedal) ----
     params.push_back(std::make_unique<juce::AudioParameterBool>(
@@ -568,7 +572,8 @@ constexpr int kWahBoostStateVersion = 15;
 constexpr int kTabBypassStateVersion = 16;
 constexpr int kPhase90StateVersion = 17;
 constexpr int kFeedbackerStateVersion = 18;
-constexpr int kFxStateVersion = kFeedbackerStateVersion;
+constexpr int kReverbToneStateVersion = 19;
+constexpr int kFxStateVersion = kReverbToneStateVersion;
 
 juce::ValueTree findParameterState (const juce::ValueTree& state, const juce::String& id)
 {
@@ -798,6 +803,14 @@ void migrateFeedbackerState (juce::ValueTree& state)
     addParameterIfMissing (state, "feedbackerTone", 3000.0f);
     addParameterIfMissing (state, "feedbackerMix", 60.0f);
     state.setProperty ("fxVersion", kFeedbackerStateVersion, nullptr);
+}
+
+void migrateReverbToneState (juce::ValueTree& state)
+{
+    // Version 19 adds the algorithmic reverb's Tone tilt. Older sessions start
+    // with the neutral setting, which is a bit-transparent wet path.
+    addParameterIfMissing (state, "reverbTone", 0.0f);
+    state.setProperty ("fxVersion", kReverbToneStateVersion, nullptr);
 }
 
 void migrateFxCamelCaseState (juce::ValueTree& state)
@@ -1081,6 +1094,7 @@ NAMBerryProcessor::NAMBerryProcessor()
     postFxParams_.reverbMix = cacheFx ("reverbMix");
     postFxParams_.reverbDecay = cacheFx ("reverbDecay");
     postFxParams_.reverbWidth = cacheFx ("reverbWidth");
+    postFxParams_.reverbTone = cacheFx ("reverbTone");
     postFxParams_.reverbIrBypass = cacheFx ("reverbIrBypass");
     postFxParams_.reverbIrLeftMix = cacheFx ("reverbIrLeftMix");
     postFxParams_.reverbIrRightMix = cacheFx ("reverbIrRightMix");
@@ -1564,6 +1578,7 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         postEffects_->setReverbMix (value (fx.reverbMix));
         postEffects_->setReverbDecay (value (fx.reverbDecay));
         postEffects_->setReverbWidth (value (fx.reverbWidth));
+        postEffects_->setReverbTone (value (fx.reverbTone));
 
         postEffects_->processBlock(buffer, midiMessages);
     }
@@ -1771,6 +1786,9 @@ void NAMBerryProcessor::setStateInformation (const void* data, int sizeInBytes)
 
             if (version < kFeedbackerStateVersion)
                 migrateFeedbackerState (state);
+
+            if (version < kReverbToneStateVersion)
+                migrateReverbToneState (state);
 
             apvts_.replaceState (state);
 

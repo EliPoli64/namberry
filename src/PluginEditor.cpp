@@ -5170,6 +5170,7 @@ void NAMBerryEditor::buildUi()
         reverb->addItem (makeControl ("reverbMix", "Mix"));
         reverb->addItem (makeControl ("reverbDecay", "Decay"));
         reverb->addItem (makeControl ("reverbWidth", "Width"));
+        reverb->addItem (makeControl ("reverbTone", "Tone"));
         reverb->setFooter (makeFootswitch ("reverbBypass", reverbAccent, reverbBody), 92);
     }
 

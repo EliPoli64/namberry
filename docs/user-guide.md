@@ -425,8 +425,9 @@ the voices across the field; turning it off folds them to mono.
 
 ### Flanger
 
-Rate, depth, manual delay, feedback, mix, bypass. Mix tops out at 50 %, with a
-2× wet boost.
+Rate, depth, manual delay, feedback, mix, bypass. Depth sweeps the delay
+exponentially by up to ±1.5 octaves around Manual, so the notches stay musical
+across the range. Mix tops out at 50 %, which is an equal-level dry/wet blend.
 
 ### Delay
 
@@ -442,8 +443,9 @@ Rate, depth, manual delay, feedback, mix, bypass. Mix tops out at 50 %, with a
 
 ### Reverb
 
-Mix, decay, width, bypass. The dry level is normalized so increasing reverb
-never boosts the dry guitar.
+Mix, decay, width, tone, bypass. The dry level is normalized so increasing
+reverb never boosts the dry guitar. **Tone** tilts the reverb tail: −100 is
+dark, +100 is bright, and 0 is neutral; it leaves the dry signal untouched.
 
 ### Reverb IR
 

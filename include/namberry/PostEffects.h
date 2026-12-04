@@ -82,6 +82,7 @@ public:
     void setReverbMix (float value);
     void setReverbDecay (float value);
     void setReverbWidth (float value);
+    void setReverbTone (float value);
     void setReverbBypass (bool value) { reverbBypass_ = value; }
 
 private:
@@ -105,14 +106,18 @@ private:
     float reverbMix_ = 0.2f;
     float reverbDecay_ = 0.5f;
     float reverbWidth_ = 0.7f;
+    float reverbTone_ = 0.0f;
 
     ChorusEnsemble chorus_;
-    ModulatedDelay flanger_ { 10.0f, ModulationLfo::Waveform::triangle, 0.0f, 2.0f };
+    Flanger flanger_;
     juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> delayLine_;
     juce::dsp::FirstOrderTPTFilter<float> delayToneFilter_;
     juce::dsp::Reverb reverb_;
+    juce::dsp::FirstOrderTPTFilter<float> reverbToneFilter_;
     juce::SmoothedValue<float> delayToneSmoothed_;
     juce::SmoothedValue<float> delayFuzzSmoothed_;
+    juce::SmoothedValue<float> reverbToneSmoothed_;
+    juce::AudioBuffer<float> reverbDry_;
 
     float maxDelaySamples_ = 1.0f;
 };

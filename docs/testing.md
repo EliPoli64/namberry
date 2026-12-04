@@ -113,6 +113,7 @@ The no-argument smoke test uses the dry/effect chain without a NAM model.
 | *(none)* | Dry/effect-chain smoke test |
 | `--reference` | 432/440 Hz tuner reference behavior |
 | `--reverb-dry` | Reverb does not boost the dry signal |
+| `--reverb-tone` | Tone darkens/brightens only the wet tail and leaves the dry path untouched |
 | `--reverb-ir` | Passthrough with no IR/bypass/0 % Mix; 100 % removes dry; independent slot Mix; local Master; Cutoff trims a late tap; per-slot metadata; oversized blocks |
 | `--reverb-ir-state` | v12 migration to slot Mix/Cutoff/Level and state round-trip |
 | `--delay-feedback` | One repeat at 0, long tail at 10 |

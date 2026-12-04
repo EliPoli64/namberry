@@ -27,8 +27,16 @@ void PostEffects::prepare (const juce::dsp::ProcessSpec& spec)
     delayToneFilter_.setCutoffFrequency (juce::jmin (800.0f,
                                                      static_cast<float> (spec.sampleRate * 0.45)));
 
+    reverbToneFilter_.prepare (toneSpec);
+    reverbToneFilter_.setType (juce::dsp::FirstOrderTPTFilterType::lowpass);
+    reverbToneFilter_.setCutoffFrequency (juce::jmin (1000.0f,
+                                                      static_cast<float> (spec.sampleRate * 0.45)));
+
     delayToneSmoothed_.reset (spec.sampleRate, 0.02);
     delayFuzzSmoothed_.reset (spec.sampleRate, 0.02);
+    reverbToneSmoothed_.reset (spec.sampleRate, 0.02);
+
+    reverbDry_.setSize (2, juce::jmax (static_cast<int> (spec.maximumBlockSize), 8192));
 
     reverb_.prepare (spec);
 
@@ -45,6 +53,9 @@ void PostEffects::reset()
     delayToneFilter_.reset();
     delayToneSmoothed_.setCurrentAndTargetValue (delayTone_);
     delayFuzzSmoothed_.setCurrentAndTargetValue (delayFuzz_);
+    reverbToneFilter_.reset();
+    reverbToneSmoothed_.setCurrentAndTargetValue (reverbTone_);
+    reverbDry_.clear();
     reverb_.reset();
 }
 
@@ -95,9 +106,16 @@ void PostEffects::setDelayFuzz (float value)
     delayFuzzSmoothed_.setTargetValue (delayFuzz_);
 }
 
-void PostEffects::setReverbMix (float value)   { reverbMix_ = clamp01 (value); updateReverb(); }
+void PostEffects::setReverbMix (float value)   { reverbMix_ = clamp01 (value); }
 void PostEffects::setReverbDecay (float value) { reverbDecay_ = clamp01 (value); updateReverb(); }
 void PostEffects::setReverbWidth (float value) { reverbWidth_ = clamp01 (value); updateReverb(); }
+
+void PostEffects::setReverbTone (float value)
+{
+    // -1 is dark, +1 is bright and 0 is neutral.
+    reverbTone_ = juce::jlimit (-1.0f, 1.0f, value * 0.01f);
+    reverbToneSmoothed_.setTargetValue (reverbTone_);
+}
 
 //==============================================================================
 void PostEffects::updateReverb()
@@ -106,10 +124,10 @@ void PostEffects::updateReverb()
     params.roomSize = juce::jlimit (0.0f, 1.0f, reverbDecay_);
     params.damping = 0.4f;
 
-    // juce::Reverb scales dry by 2 and wet by 3 internally. Compensate here so
-    // a 20 % mix does not make the dry guitar 1.6x louder.
-    params.wetLevel = reverbMix_ / 3.0f;
-    params.dryLevel = 0.5f * (1.0f - reverbMix_);
+    // Run the reverb wet-only at unity so Tone can shape the tail before the
+    // explicit dry/wet mix below. The 3x wet scale is internal to JUCE.
+    params.wetLevel = 1.0f / 3.0f;
+    params.dryLevel = 0.0f;
     params.width = juce::jlimit (0.0f, 1.0f, reverbWidth_);
     params.freezeMode = 0.0f;
     reverb_.setParameters (params);
@@ -207,9 +225,34 @@ void PostEffects::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
         }
     }
 
-    // Algorithmic reverb.
-    if (! reverbBypass_)
+    // Algorithmic reverb. The wet-only tail is tone-shaped before the explicit
+    // dry/wet mix, so Tone never changes the dry guitar.
+    if (! reverbBypass_ && numSamples <= reverbDry_.getNumSamples())
+    {
+        for (int ch = 0; ch < numChannels; ++ch)
+            reverbDry_.copyFrom (ch, 0, buffer, ch, 0, numSamples);
+
         reverb_.process (context);
+
+        for (int i = 0; i < numSamples; ++i)
+        {
+            // Negative tone keeps the lows, positive keeps the highs; 0 is flat.
+            const float tone = reverbToneSmoothed_.getNextValue();
+            const float lowGain = 1.0f - juce::jmax (0.0f, tone);
+            const float highGain = 1.0f + juce::jmin (0.0f, tone);
+
+            for (int ch = 0; ch < numChannels; ++ch)
+            {
+                const float dry = reverbDry_.getSample (ch, i);
+                const float wet = buffer.getSample (ch, i);
+                const float low = reverbToneFilter_.processSample (ch, wet);
+                const float shaped = low * lowGain + (wet - low) * highGain;
+
+                buffer.setSample (ch, i,
+                                  dry * (1.0f - reverbMix_) + shaped * reverbMix_);
+            }
+        }
+    }
 }
 
 } // namespace namberry

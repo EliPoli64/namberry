@@ -4,10 +4,6 @@ namespace namberry {
 
 namespace {
 float clamp01 (float x) { return juce::jlimit (0.0f, 1.0f, x); }
-
-// The UI now caps mix at the old 50 % point. Boost the wet side so the
-// stronger, capped mix remains clearly audible instead of getting quieter.
-constexpr float kModWetGain = 2.0f;
 }
 
 //==============================================================================
@@ -54,109 +50,165 @@ void ModulationLfo::advance() noexcept
 }
 
 //==============================================================================
-ModulatedDelay::ModulatedDelay (float maxDelayMs,
-                                ModulationLfo::Waveform waveform,
-                                float phaseOffset,
-                                float depthRangeMs)
-    : maxDelayMs_ (juce::jlimit (1.0f, 100.0f, maxDelayMs)),
-      phaseOffset_ (phaseOffset),
-      depthRangeMs_ (juce::jmax (0.0f, depthRangeMs)),
-      lfo_ (waveform)
+void Flanger::prepare (const juce::dsp::ProcessSpec& spec)
 {
-}
+    sampleRate_ = juce::jmax (1.0, spec.sampleRate);
 
-void ModulatedDelay::prepare (const juce::dsp::ProcessSpec& spec)
-{
-    sampleRate_ = spec.sampleRate;
+    const auto bufferSize = static_cast<size_t> (
+        std::ceil (kMaxDelayMs * 0.001 * sampleRate_)) + 8;
 
-    const int maxDelaySamples = static_cast<int> (std::ceil (maxDelayMs_ * 0.001 * sampleRate_)) + 4;
-    delayLine_.setMaximumDelayInSamples (maxDelaySamples);
-    delayLine_.prepare (spec);
+    for (auto& buffer : buffers_)
+        buffer.assign (bufferSize, 0.0f);
+
+    maxDelaySamples_ = static_cast<float> (bufferSize - 8);
 
     lfo_.prepare (sampleRate_);
 
-    baseDelaySmoothed_.reset (sampleRate_, 0.02);
+    delaySmoothCoefficient_ = 1.0f - std::exp (
+        -1.0f / juce::jmax (1.0f,
+                            kDelaySmoothingSeconds
+                                * static_cast<float> (sampleRate_)));
+
     depthSmoothed_.reset (sampleRate_, 0.02);
     feedbackSmoothed_.reset (sampleRate_, 0.02);
     mixSmoothed_.reset (sampleRate_, 0.02);
 
+    setDamping (dampingHz_);
     reset();
 }
 
-void ModulatedDelay::reset()
+void Flanger::reset()
 {
-    delayLine_.reset();
+    for (auto& buffer : buffers_)
+        std::fill (buffer.begin(), buffer.end(), 0.0f);
+
+    writePos_ = 0;
     lfo_.reset();
 
-    baseDelaySmoothed_.setCurrentAndTargetValue (baseDelayMs_);
+    delaySamples_ = juce::jlimit (1.0f, maxDelaySamples_,
+                                  baseDelayMs_ * 0.001f
+                                      * static_cast<float> (sampleRate_));
+
+    dampingState_.fill (0.0f);
+    dcX_.fill (0.0f);
+    dcY_.fill (0.0f);
+
     depthSmoothed_.setCurrentAndTargetValue (depth_);
     feedbackSmoothed_.setCurrentAndTargetValue (feedback_);
     mixSmoothed_.setCurrentAndTargetValue (mix_);
 }
 
-void ModulatedDelay::setRate (float hz)
+void Flanger::setRate (float hz)
 {
-    lfo_.setRate (juce::jlimit (0.01f, 20.0f, hz));
+    lfo_.setRate (juce::jlimit (0.05f, 10.0f, hz));
 }
 
-void ModulatedDelay::setBaseDelayMs (float ms)
+void Flanger::setBaseDelayMs (float ms)
 {
-    baseDelayMs_ = juce::jlimit (0.5f, maxDelayMs_, ms);
-    baseDelaySmoothed_.setTargetValue (baseDelayMs_);
+    baseDelayMs_ = juce::jlimit (0.5f, 10.0f, ms);
 }
 
-void ModulatedDelay::setDepthPercent (float percent)
+void Flanger::setDepthPercent (float percent)
 {
     depth_ = clamp01 (percent * 0.01f);
     depthSmoothed_.setTargetValue (depth_);
 }
 
-void ModulatedDelay::setFeedbackPercent (float percent)
+void Flanger::setFeedbackPercent (float percent)
 {
-    feedback_ = juce::jlimit (-1.0f, 1.0f, percent * 0.01f);
+    feedback_ = juce::jlimit (-0.95f, 0.95f, percent * 0.01f);
     feedbackSmoothed_.setTargetValue (feedback_);
 }
 
-void ModulatedDelay::setMixPercent (float percent)
+void Flanger::setMixPercent (float percent)
 {
-    mix_ = clamp01 (percent * 0.01f);
+    // The UI exposes 0–50 %; the top of that range is the classic equal-level
+    // dry/wet blend, so 50 % maps to an internal mix of 1.
+    mix_ = clamp01 (percent / 50.0f);
     mixSmoothed_.setTargetValue (mix_);
 }
 
-void ModulatedDelay::processBlock (juce::AudioBuffer<float>& buffer)
+void Flanger::setDamping (float hz)
+{
+    dampingHz_ = juce::jlimit (200.0f,
+                               static_cast<float> (sampleRate_) * 0.45f,
+                               hz);
+    dampingCoefficient_ = 1.0f - std::exp (
+        -2.0f * juce::MathConstants<float>::pi * dampingHz_
+            / static_cast<float> (sampleRate_));
+}
+
+void Flanger::processBlock (juce::AudioBuffer<float>& buffer)
 {
     const int numSamples = buffer.getNumSamples();
-    const int numChannels = juce::jmin (2, buffer.getNumChannels());
+    const int numChannels = juce::jmin (kMaxChannels, buffer.getNumChannels());
 
     if (numSamples <= 0 || numChannels <= 0)
         return;
 
+    const auto bufferSize = buffers_[0].size();
+
+    if (bufferSize < 2)
+        return;
+
+    const float bufferLength = static_cast<float> (bufferSize);
+
     for (int sample = 0; sample < numSamples; ++sample)
     {
-        const float lfoLeft = lfo_.getValue (0.0f);
-        const float lfoRight = lfo_.getValue (phaseOffset_);
+        const float lfoValue = lfo_.getValue (0.0f);
         lfo_.advance();
 
-        const float baseDelay = baseDelaySmoothed_.getNextValue();
         const float depth = depthSmoothed_.getNextValue();
         const float feedback = feedbackSmoothed_.getNextValue();
         const float mix = mixSmoothed_.getNextValue();
-        const float modulation = depth * depthRangeMs_;
+
+        // Exponential sweep around the manual setting: the delay time moves by
+        // a musical interval either side of centre instead of a fixed offset.
+        const float targetMs = baseDelayMs_
+                             * std::exp2 (depth * kMaxSweepOctaves * lfoValue);
+        const float targetSamples = juce::jlimit (
+            1.0f, maxDelaySamples_,
+            targetMs * 0.001f * static_cast<float> (sampleRate_));
+        delaySamples_ += delaySmoothCoefficient_ * (targetSamples - delaySamples_);
+
+        float readPos = static_cast<float> (writePos_) - delaySamples_;
+
+        if (readPos < 0.0f)
+            readPos += bufferLength;
+
+        const auto i0 = static_cast<size_t> (readPos);
+        const auto i1 = (i0 + 1) % bufferSize;
+        const float frac = readPos - static_cast<float> (i0);
+
+        // At the top of the Mix range this is an equal-level blend; the
+        // feedback path is damped, DC-blocked and soft-limited for stability.
+        const float wetGain = 0.5f * mix;
 
         for (int channel = 0; channel < numChannels; ++channel)
         {
-            const float lfoValue = channel == 0 ? lfoLeft : lfoRight;
-            const float delayMs = juce::jlimit (0.5f, maxDelayMs_, baseDelay + modulation * lfoValue);
-            const float delaySamples = delayMs * 0.001f * static_cast<float> (sampleRate_);
+            const auto index = static_cast<size_t> (channel);
+            auto& bufferChannel = buffers_[index];
 
+            const float wet = bufferChannel[i0]
+                            + frac * (bufferChannel[i1] - bufferChannel[i0]);
+
+            dampingState_[index] += dampingCoefficient_ * (wet - dampingState_[index]);
+
+            const float highPassed = dampingState_[index] - dcX_[index]
+                                   + kDcCoefficient * dcY_[index];
+            dcX_[index] = dampingState_[index];
+            dcY_[index] = highPassed;
+
+            const float feedbackSignal = std::tanh (highPassed);
             const float dry = buffer.getSample (channel, sample);
-            const float delayed = delayLine_.popSample (channel, delaySamples, true);
+
+            bufferChannel[writePos_] = dry + feedback * feedbackSignal;
 
             buffer.setSample (channel, sample,
-                              dry * (1.0f - mix) + delayed * mix * kModWetGain);
-
-            delayLine_.pushSample (channel, dry + delayed * feedback);
+                              dry * (1.0f - wetGain) + wet * wetGain);
         }
+
+        writePos_ = (writePos_ + 1) % bufferSize;
     }
 }
 

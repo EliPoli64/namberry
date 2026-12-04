@@ -465,10 +465,13 @@ Uses Lagrange3rd fractional delay taps.
 
 ### Flanger
 
-- `ModulatedDelay` core with a triangle LFO,
+- dedicated BBD-style flanger with a sine LFO,
+- exponential delay sweep: Depth moves the delay by up to ±1.5 octaves around
+  Manual, rather than a fixed millisecond offset,
 - 0.5–10 ms manual delay,
-- signed feedback −95…+95 %,
-- Mix 0–50 %, with a 2× wet boost.
+- signed feedback −95…+95 %, processed through a 6 kHz damping low-pass, a DC
+  blocker and `tanh` soft limiting,
+- Mix 0–50 %; 50 % is an equal-level dry/wet blend (deepest notches).
 
 **Tests:** `--modulation`.
 
@@ -497,10 +500,13 @@ repeat.
 
 ### Reverb
 
-`juce::dsp::Reverb` with Mix, Decay, Width and bypass. The dry/wet scaling is
-compensated so increasing reverb never boosts the dry guitar.
+`juce::dsp::Reverb` with Mix, Decay, Width, Tone and bypass. The reverb runs
+wet-only and the tail is tone-shaped with a tilt filter around 1 kHz before the
+explicit dry/wet mix, so negative Tone darkens the tail, positive Tone brightens
+it, and 0 is neutral. The dry/wet scaling is compensated so increasing reverb
+never boosts the dry guitar, and Tone never touches the dry signal.
 
-**Tests:** `--reverb-dry`.
+**Tests:** `--reverb-dry`, `--reverb-tone`.
 
 ---
 
