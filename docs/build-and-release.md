@@ -76,18 +76,26 @@ Runs on `ubuntu-latest` with a 60-minute timeout:
 8. Rerun pitch modes with `NAMBERRY_PITCH_ENGINE=stretch`.
 9. Fail if any `src/*.svg` contains `<text>`.
 10. Run the UI snapshot under `xvfb-run -a -s "-screen 0 1280x800x24"`.
-11. Upload snapshots and release assets.
-12. Publish the Linux release.
+11. Upload UI snapshots and the Linux release assets (`release-assets-Linux`).
 
 ### `build-portability`
 
-Matrix over `windows-latest` and `macos-latest`, `fail-fast: false`:
+Matrix over `windows-latest` and `macos-latest`, `fail-fast: false`, with a
+90-minute timeout:
 
 - checkout, cache JUCE, clone the same dependencies,
-- configure and build Standalone, VST3 and the offline test,
-- run the same offline mode list and the Stretch pitch pass.
+- configure and build Standalone, VST3 and the offline test; the macOS build is
+  a Universal Binary 2 (`CMAKE_OSX_ARCHITECTURES=arm64;x86_64`),
+- run the same offline mode list and the Stretch pitch pass,
+- macOS only: ad-hoc sign the `.app` and `.vst3` bundles with
+  `codesign --sign -` and verify the app signature,
+- package `NAMberry-windows-standalone.zip` / `NAMberry-windows-vst3.zip` or
+  `NAMberry-macos-standalone.zip` / `NAMberry-macos-vst3.zip`,
+- upload them as `release-assets-Windows` and `release-assets-macOS`.
 
-This job does not gate the Linux release; failures are visible in the run.
+Both legs gate the releases: `release-stable` and `release-beta` depend on
+`build-linux` and `build-portability`, so a failing Windows or macOS build stops
+the publish.
 
 ---
 
@@ -100,16 +108,24 @@ This job does not gate the Linux release; failures are visible in the run.
 
 Both releases are rebuilt **in place**, so download URLs stay stable.
 
-Assets:
+Assets (one set per platform, published together):
 
 - `NAMberry-linux-standalone.zip` — standalone binary plus `README.md`,
   `LICENSE` and `docs/`,
 - `NAMberry-linux-vst3.zip` — `NAMberry.vst3` bundle,
-- `SHA256SUMS.txt` — checksums.
+- `NAMberry-windows-standalone.zip` — `NAMberry.exe` plus docs,
+- `NAMberry-windows-vst3.zip` — `NAMberry.vst3` folder,
+- `NAMberry-macos-standalone.zip` — Universal (`arm64`/`x86_64`) `NAMberry.app`
+  plus docs,
+- `NAMberry-macos-vst3.zip` — Universal `NAMberry.vst3` bundle,
+- `SHA256SUMS.txt` — checksums over every archive.
 
-The packaging step unpacks the standalone to a folder, copies the docs, zips it,
-then hashes both archives. Keep README links relative so they still work inside
-the archive.
+Each build job packages its own platform and uploads a `release-assets-*`
+artifact. The release job downloads all three, merges them and generates one
+combined `SHA256SUMS.txt`; nothing is published unless Linux, Windows and macOS
+all pass. Keep README links relative so they still work inside the archives.
+macOS archives are created with `ditto -c -k --keepParent` so bundle symlinks
+survive.
 
 Pull requests are covered by their branch push; there is no separate PR
 workflow.
@@ -146,8 +162,10 @@ version; do not confuse them.
 ### macOS
 
 - Xcode command-line tools are required.
-- Code signing and notarisation are required for distribution; configure them
-  in `juce_add_plugin` properties. CI does not sign.
+- CI builds a Universal Binary 2 and ad-hoc signs the bundles
+  (`codesign --sign -`). It does **not** notarise, so users must right-click →
+  Open on first launch. Certificate-based distribution still needs a Developer
+  ID identity and notarisation configured in `juce_add_plugin` properties.
 - VST3 destination: `~/Library/Audio/Plug-Ins/VST3/`.
 
 ### Windows
@@ -156,6 +174,7 @@ version; do not confuse them.
 - Use the Visual Studio generator (the checked-in presets assume Makefiles).
 - Ensure the NAM library and the plugin agree on the runtime library
   (`/MT` vs `/MD`) if you change static CRT settings.
+- CI ships the build unsigned; SmartScreen may warn on first run.
 - VST3 destination: `C:\Program Files\Common Files\VST3\`.
 
 ---

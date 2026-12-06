@@ -240,14 +240,16 @@ If you change layout geometry or component names, update
 6. Reruns the pitch modes with `NAMBERRY_PITCH_ENGINE=stretch`.
 7. Rejects SVG `<text>` in `src/*.svg`.
 8. Runs the UI snapshot under Xvfb and uploads the PNGs.
-9. Packages the Linux release assets and publishes them (see
+9. Packages and uploads the Linux release assets (see
    [Build and release](build-and-release.md)).
 
 ### Portability matrix (`windows-latest`, `macos-latest`)
 
 Builds Standalone, VST3 and the offline test, then runs the same offline DSP
-mode list and the Stretch pitch pass. Failures are visible but do not gate the
-Linux release.
+mode list and the Stretch pitch pass. On macOS the build is a Universal Binary 2
+and the bundles are ad-hoc signed; both platforms package release archives and
+upload `release-assets-*` artifacts. The releases wait for this job, so a
+failure on either platform blocks publishing.
 
 ### When adding a test
 

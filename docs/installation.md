@@ -2,7 +2,7 @@
 
 This guide covers three ways to get NAMBerry:
 
-1. [Use a prebuilt release](#use-a-prebuilt-release) — fastest, Linux only today.
+1. [Use a prebuilt release](#use-a-prebuilt-release) — fastest, Linux, Windows and macOS.
 2. [Build from source](#build-from-source) — Linux, macOS or Windows.
 3. [Install the plugin](#install-the-vst3) and [run it for the first time](#first-run).
 
@@ -28,14 +28,21 @@ captures and WAV/AIFF cabinet IRs.
 ## Use a prebuilt release
 
 The [latest release](https://github.com/EliPoli64/namberry/releases/latest) is a
-rolling Linux build produced by CI. The stable tag is `latest`; the
-`beta` tag tracks the non-mainline branch.
+rolling build for Linux, Windows and macOS produced by CI. The stable tag is
+`latest`; the `beta` tag tracks the non-mainline branch.
 
 | Asset | What to do |
 |---|---|
-| `NAMberry-linux-standalone.zip` | Unzip, then run the `NAMberry` binary. If needed: `chmod +x NAMberry`. |
+| `NAMberry-linux-standalone.zip` | Unzip, then run `NAMberry`. If needed: `chmod +x NAMberry`. |
 | `NAMberry-linux-vst3.zip` | Unzip and copy `NAMberry.vst3` into `~/.vst3/`. |
+| `NAMberry-windows-standalone.zip` | Unzip and run `NAMberry.exe`. |
+| `NAMberry-windows-vst3.zip` | Unzip and copy `NAMberry.vst3` into `C:\Program Files\Common Files\VST3\`. |
+| `NAMberry-macos-standalone.zip` | Unzip and open `NAMberry.app`. Right-click → Open on first launch (the build is ad-hoc signed, not notarised). |
+| `NAMberry-macos-vst3.zip` | Unzip and copy `NAMberry.vst3` into `~/Library/Audio/Plug-Ins/VST3/`. |
 | `SHA256SUMS.txt` | Verify the downloads: `sha256sum -c SHA256SUMS.txt`. |
+
+The macOS archives contain a Universal Binary 2 (`arm64` and `x86_64`) build. The
+Windows build is unsigned, so SmartScreen may warn on first run.
 
 The release archive includes this documentation under `docs/`.
 

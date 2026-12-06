@@ -1,9 +1,10 @@
 name: Build, test and release
 
-# Builds and tests NAMBerry on Linux, Windows and macOS on every branch push.
-# Pushes to the mainline branch (master, or main if it exists) refresh the
-# rolling stable release tagged `latest`. Pushes to any other branch refresh
-# the rolling beta release tagged `beta`.
+# Builds, tests and packages NAMBerry on Linux, Windows and macOS on every
+# branch push. Pushes to the mainline branch (master, or main if it exists)
+# refresh the rolling stable release tagged `latest`. Pushes to any other
+# branch refresh the rolling beta release tagged `beta`. A release waits for
+# all three platforms and publishes the combined assets.
 on:
   push:
     branches: ['**']
@@ -141,20 +142,19 @@ jobs:
               && zip -r NAMberry-linux-standalone.zip NAMberry-linux-standalone )
 
           rm -rf dist/NAMberry-linux-standalone
-          ( cd dist && sha256sum ./*.zip > SHA256SUMS.txt )
           ls -l dist
 
       - name: Upload release assets
         uses: actions/upload-artifact@v4
         with:
-          name: release-assets
+          name: release-assets-${{ runner.os }}
           path: dist/*
           if-no-files-found: error
 
   build-portability:
-    name: Build and test (${{ matrix.os }})
+    name: Build, test and package (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -190,7 +190,18 @@ jobs:
 
       - name: Configure
         shell: bash
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+        run: |
+          set -euo pipefail
+
+          # Ship a Universal Binary 2 for macOS so one archive runs on both
+          # Apple Silicon and Intel Macs. The macos-latest runner is arm64, so
+          # the x86_64 slice is a cross build.
+          cmake_args=(-B build -DCMAKE_BUILD_TYPE=Release)
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            cmake_args+=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64")
+          fi
+
+          cmake "${cmake_args[@]}"
 
       - name: Build Standalone, VST3 and offline test tool
         shell: bash
@@ -237,9 +248,69 @@ jobs:
             "$TEST" "--$mode"
           done
 
+      - name: Ad-hoc sign macOS bundles
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Ad-hoc signing keeps the bundles internally consistent without a
+          # Developer ID certificate. Gatekeeper still asks the user to
+          # right-click open on first launch because the build is not
+          # notarised.
+          codesign --force --deep --sign - \
+            build/NAMBerry_artefacts/Release/Standalone/NAMberry.app
+          codesign --force --deep --sign - \
+            build/NAMBerry_artefacts/Release/VST3/NAMberry.vst3
+          codesign --verify --deep --strict \
+            build/NAMBerry_artefacts/Release/Standalone/NAMberry.app
+
+      - name: Package release assets (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/NAMberry-windows-standalone | Out-Null
+          Copy-Item build/NAMBerry_artefacts/Release/Standalone/NAMberry.exe dist/NAMberry-windows-standalone/
+          Copy-Item README.md, LICENSE dist/NAMberry-windows-standalone/
+          Copy-Item docs dist/NAMberry-windows-standalone/ -Recurse
+          Compress-Archive -Path dist/NAMberry-windows-standalone -DestinationPath dist/NAMberry-windows-standalone.zip
+          Compress-Archive -Path build/NAMBerry_artefacts/Release/VST3/NAMberry.vst3 -DestinationPath dist/NAMberry-windows-vst3.zip
+          Remove-Item -Recurse -Force dist/NAMberry-windows-standalone
+          Get-ChildItem dist
+
+      - name: Package release assets (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # ditto preserves bundle structure and symlinks, which plain zip does
+          # not. Bundle the docs alongside the app for parity with Linux.
+          mkdir -p dist/NAMberry-macos-standalone
+          ditto build/NAMBerry_artefacts/Release/Standalone/NAMberry.app \
+            dist/NAMberry-macos-standalone/NAMberry.app
+          cp README.md LICENSE dist/NAMberry-macos-standalone/
+          cp -r docs dist/NAMberry-macos-standalone/
+          ditto -c -k --keepParent dist/NAMberry-macos-standalone \
+            dist/NAMberry-macos-standalone.zip
+          rm -rf dist/NAMberry-macos-standalone
+
+          ditto -c -k --keepParent \
+            build/NAMBerry_artefacts/Release/VST3/NAMberry.vst3 \
+            dist/NAMberry-macos-vst3.zip
+
+          ls -l dist
+
+      - name: Upload release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-${{ runner.os }}
+          path: dist/*
+          if-no-files-found: error
+
   release-stable:
     name: Publish stable release
-    needs: build-linux
+    needs: [build-linux, build-portability]
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
     permissions:
@@ -249,11 +320,20 @@ jobs:
       cancel-in-progress: false
 
     steps:
+      # All three platform jobs must be green before anything is published.
       - name: Download release assets
         uses: actions/download-artifact@v4
         with:
-          name: release-assets
+          pattern: release-assets-*
           path: dist
+          merge-multiple: true
+
+      - name: Generate checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum ./*.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Publish rolling stable release
         uses: softprops/action-gh-release@v2
@@ -264,7 +344,7 @@ jobs:
           prerelease: false
           fail_on_unmatched_files: true
           body: |
-            Stable Linux build from `${{ github.ref_name }}`.
+            Stable build from `${{ github.ref_name }}` for Linux, Windows and macOS.
 
             - Commit: [`${{ github.sha }}`](https://github.com/${{ github.repository }}/commit/${{ github.sha }})
             - Workflow run: [${{ github.run_number }}](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
@@ -272,12 +352,20 @@ jobs:
             Assets:
             - `NAMberry-linux-standalone.zip` — Standalone application (unzip, then `chmod +x NAMberry` if needed)
             - `NAMberry-linux-vst3.zip` — `NAMberry.vst3` bundle (copy into `~/.vst3`)
+            - `NAMberry-windows-standalone.zip` — `NAMberry.exe` (unzip and run)
+            - `NAMberry-windows-vst3.zip` — `NAMberry.vst3` bundle (copy into `C:\Program Files\Common Files\VST3`)
+            - `NAMberry-macos-standalone.zip` — Universal (`arm64`/`x86_64`) `NAMberry.app`
+            - `NAMberry-macos-vst3.zip` — Universal `NAMberry.vst3` bundle (copy into `~/Library/Audio/Plug-Ins/VST3`)
             - `SHA256SUMS.txt` — checksums
+
+            The macOS builds are ad-hoc signed but not notarised: on first launch,
+            right-click `NAMberry.app` and choose Open. The Windows builds are
+            unsigned, so SmartScreen may warn.
           files: dist/*
 
   release-beta:
     name: Publish beta release
-    needs: build-linux
+    needs: [build-linux, build-portability]
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref != 'refs/heads/master' && github.ref != 'refs/heads/main'
     permissions:
@@ -287,11 +375,20 @@ jobs:
       cancel-in-progress: false
 
     steps:
+      # All three platform jobs must be green before anything is published.
       - name: Download release assets
         uses: actions/download-artifact@v4
         with:
-          name: release-assets
+          pattern: release-assets-*
           path: dist
+          merge-multiple: true
+
+      - name: Generate checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum ./*.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Publish rolling beta release
         uses: softprops/action-gh-release@v2
@@ -302,7 +399,7 @@ jobs:
           prerelease: true
           fail_on_unmatched_files: true
           body: |
-            Beta Linux build from `${{ github.ref_name }}`.
+            Beta build from `${{ github.ref_name }}` for Linux, Windows and macOS.
 
             - Commit: [`${{ github.sha }}`](https://github.com/${{ github.repository }}/commit/${{ github.sha }})
             - Workflow run: [${{ github.run_number }}](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
@@ -310,5 +407,13 @@ jobs:
             Assets:
             - `NAMberry-linux-standalone.zip` — Standalone application (unzip, then `chmod +x NAMberry` if needed)
             - `NAMberry-linux-vst3.zip` — `NAMberry.vst3` bundle (copy into `~/.vst3`)
+            - `NAMberry-windows-standalone.zip` — `NAMberry.exe` (unzip and run)
+            - `NAMberry-windows-vst3.zip` — `NAMberry.vst3` bundle (copy into `C:\Program Files\Common Files\VST3`)
+            - `NAMberry-macos-standalone.zip` — Universal (`arm64`/`x86_64`) `NAMberry.app`
+            - `NAMberry-macos-vst3.zip` — Universal `NAMberry.vst3` bundle (copy into `~/Library/Audio/Plug-Ins/VST3`)
             - `SHA256SUMS.txt` — checksums
+
+            The macOS builds are ad-hoc signed but not notarised: on first launch,
+            right-click `NAMberry.app` and choose Open. The Windows builds are
+            unsigned, so SmartScreen may warn.
           files: dist/*

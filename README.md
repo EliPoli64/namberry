@@ -31,20 +31,31 @@ with fast model browsing and a hardware-inspired editor.
 > The pedal is not a generic waveshaper. It is a **second NAM model**, loaded
 > independently from the amp.
 
-**Current version:** `0.1.0`. Prebuilt Linux Standalone and VST3 builds are on
-the [latest release](https://github.com/EliPoli64/namberry/releases/latest).
+**Current version:** `0.1.0`. Prebuilt Linux, Windows and macOS Standalone and
+VST3 builds are on the
+[latest release](https://github.com/EliPoli64/namberry/releases/latest).
 
 ---
 
 ## Quick start
 
-### Use a prebuilt release (Linux)
+### Use a prebuilt release
 
-1. Download `NAMberry-linux-standalone.zip` or `NAMberry-linux-vst3.zip` from
-   the [latest release](https://github.com/EliPoli64/namberry/releases/latest).
-2. **Standalone:** unzip and run the `NAMberry` binary.
-3. **VST3:** copy `NAMberry.vst3` into `~/.vst3/`, then rescan plugins in your
-   DAW.
+1. Download the archive for your platform from the
+   [latest release](https://github.com/EliPoli64/namberry/releases/latest):
+   `NAMberry-linux-standalone.zip` / `NAMberry-linux-vst3.zip`,
+   `NAMberry-windows-standalone.zip` / `NAMberry-windows-vst3.zip`, or
+   `NAMberry-macos-standalone.zip` / `NAMberry-macos-vst3.zip`.
+2. **Standalone:** unzip and run `NAMberry` (`NAMberry.exe` on Windows,
+   `NAMberry.app` on macOS).
+3. **VST3:** copy `NAMberry.vst3` into your plugin folder
+   (`~/.vst3/` on Linux, `~/Library/Audio/Plug-Ins/VST3/` on macOS,
+   `C:\Program Files\Common Files\VST3\` on Windows), then rescan plugins in
+   your DAW.
+
+The macOS builds are ad-hoc signed but not notarised: right-click
+`NAMberry.app` → Open on first launch. The Windows builds are unsigned, so
+SmartScreen may warn.
 
 Details and platform paths: [docs/installation.md](docs/installation.md).
 
