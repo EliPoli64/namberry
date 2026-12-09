@@ -68,32 +68,47 @@ bypass. Starts bypassed.
 
 **Engines:**
 
+- **Splice** — self-contained time-domain shifter used by **Low Latency**. It
+  reads the input back at the transposition ratio with two short grains and
+  jumps a grain across a ~10 ms delay line. An ~80 ms input history tracks the
+  primary period and identifies the distinct spectral partials of a chord. Each
+  splice jump minimises the weighted phase error
+  across up to three tracked periods, with a longer crossfade and phase dithering
+  in chord mode. A short equal-power crossfade hides the splice. This engine
+  needs no external library.
 - **Rubber Band** — loaded dynamically at runtime when `librubberband` is
-  present. Real-time, formant-aware, well under 1 cent error in tests.
-- **Signalsmith Stretch** — self-contained fallback. 50 ms STFT block with a
-  3 ms hop in Low Latency mode; 100 ms block with a 5 ms hop in Quality mode.
+  present. Used by **Quality**. Real-time, formant-aware, well under 1 cent
+  error in tests.
+- **Signalsmith Stretch** — self-contained Quality fallback. 100 ms STFT block
+  with a 5 ms hop.
 
-Both use fixed-size input/output FIFOs and fixed internal chunk sizes, so host
-block-size and sample-rate changes cannot reallocate or corrupt state.
+All engines use fixed-size input/output buffers and fixed internal chunk sizes,
+so host block-size and sample-rate changes cannot reallocate or corrupt state.
 
 **Controls:** Semitones (−12…+12), Tone Match (0–100 %), Mix (0–100 %, default
 100 %), Quality toggle, bypass.
 
-**Latency:** the block size sets the reported latency (50 ms Low Latency, 100 ms
-Quality for Stretch). While active, the dry path is delayed by the same amount
-and mono-summed so it stays centred. Bypassed, 0 semitones or 0 % mix passes dry
-immediately and reports 0 samples.
+**Latency:** Low Latency reports the splice delay line, ~10 ms (441/480/960
+samples at 44.1/48/96 kHz). Quality reports the phase-vocoder block (100 ms for
+Stretch; the Rubber Band block for Rubber Band). While active, the dry path is
+delayed by the same amount and mono-summed so it stays centred. Bypassed, 0
+semitones or 0 % mix passes dry immediately and reports 0 samples.
 
 **Tone Match:** corrects the formant envelope toward the source. 100 % holds the
-source formants; 0 % lets them shift with the pitch. Blends continuously on both
-engines.
+source formants; 0 % lets them shift with the pitch. It is implemented only by
+the Quality engines; the Low Latency splice engine is a time-domain resampler
+and ignores it.
 
-**Engine selection:** chosen in `prepare()`. `NAMBERRY_PITCH_ENGINE=stretch` or
-`=rubberband` forces one for tests; an unavailable Rubber Band falls back.
+**Engine selection:** Low Latency always uses the splice engine.
+`NAMBERRY_PITCH_ENGINE=stretch` or `=rubberband` forces the Quality engine for
+tests; an unavailable Rubber Band falls back to Stretch.
 
-**Accuracy (Stretch):** ~±13 cents over 82–440 Hz, up to ±23 cents at 96 kHz in
-Low Latency mode. Very low output notes drift more because the analysis window
-cannot resolve them (~±30 cents for low E dropped an octave).
+**Accuracy:** the splice engine locks the tracked period and places splices on
+whole-period boundaries. The tests measure ~0.02 cents at 220 Hz and ~8 cents at
+guitar low E across 44.1/48/96 kHz. Chords use the spectral multi-period path: a
+triad's shifted notes all dominate, while a perfect fifth has no common period
+inside the window, so one partial can still leak. Quality mode remains the
+reference for dense chords and very low drop tunings.
 
 **Rules:**
 

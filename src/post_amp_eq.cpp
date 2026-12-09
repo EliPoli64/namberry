@@ -107,7 +107,7 @@ void PostAmpEQ::reset()
 
 //==============================================================================
 void PostAmpEQ::setBandParameters (int bandIdx, float frequency, float gainDb,
-                                   float q, BandType type)
+                                   float q, BandType type, bool enabled)
 {
     if (bandIdx < 0 || bandIdx >= kNumBands)
         return;
@@ -116,12 +116,14 @@ void PostAmpEQ::setBandParameters (int bandIdx, float frequency, float gainDb,
         static_cast<float> (clampFrequency (frequency, sampleRate_)),
         clampGainDb (gainDb),
         clampQ (q),
-        type
+        type,
+        enabled
     };
 
     auto& current = bands_[static_cast<size_t> (bandIdx)];
 
     if (current.type == next.type
+        && current.enabled == next.enabled
         && sameValue (current.frequency, next.frequency)
         && sameValue (current.gainDb, next.gainDb)
         && sameValue (current.q, next.q))
@@ -170,7 +172,9 @@ juce::dsp::IIR::Coefficients<float>::Ptr PostAmpEQ::makeBandCoefficients (
     double sampleRate, const BandParams& band)
 {
     const auto frequency = clampFrequency (band.frequency, sampleRate);
-    const auto gain = juce::Decibels::decibelsToGain (clampGainDb (band.gainDb));
+    const auto gain = band.enabled
+        ? juce::Decibels::decibelsToGain (clampGainDb (band.gainDb))
+        : 1.0f;
     const auto q = clampQ (band.q);
 
     switch (band.type)

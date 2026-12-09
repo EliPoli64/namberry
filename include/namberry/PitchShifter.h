@@ -10,8 +10,9 @@ namespace namberry {
 /// Streaming pitch shifter used by the digital capo.
 ///
 /// The implementation is selected at prepare() time:
-/// - Rubber Band's real-time shifter when the library is available at runtime.
-/// - A self-contained Signalsmith Stretch fallback otherwise.
+/// - Low Latency uses a self-contained ~10 ms time-domain splice engine.
+/// - Quality uses Rubber Band's real-time shifter when the library is available
+///   at runtime, or a Signalsmith Stretch fallback otherwise.
 ///
 /// Both implementations are wrapped in the same fixed-size streaming layer so
 /// arbitrary host block sizes and sample-rate changes cannot corrupt their
@@ -22,8 +23,8 @@ class PitchShifter
 public:
     enum class QualityMode
     {
-        lowLatency, //!< Short window, minimum active latency.
-        quality     //!< Longer window, improved low-note tracking.
+        lowLatency, //!< ~10 ms splice shifter, minimum active latency.
+        quality     //!< Phase-vocoder engine, improved low-note tracking.
     };
 
     PitchShifter();
@@ -39,6 +40,9 @@ public:
     QualityMode getQualityMode() const noexcept { return quality_; }
 
     void setTransposeSemitones (float semitones);
+
+    /// Formant matching. Only the Quality engine implements it; the Low
+    /// Latency splice engine is a time-domain resampler and ignores it.
     void setTone (float tone);
     float getTone() const noexcept { return tone_; }
 

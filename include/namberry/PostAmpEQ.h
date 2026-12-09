@@ -34,6 +34,7 @@ public:
         float gainDb = 0.0f;
         float q = 1.0f;
         BandType type = BandType::Band;
+        bool enabled = true;
 
         bool operator== (const BandParams& other) const = default;
     };
@@ -67,7 +68,7 @@ public:
     void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi);
 
     void setBandParameters (int bandIdx, float frequency, float gainDb, float q,
-                            BandType type);
+                            BandType type, bool enabled = true);
     void setHighPassParameters (float frequencyHz, float q);
     void setLowPassParameters (float frequencyHz, float q);
 

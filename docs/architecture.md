@@ -23,7 +23,7 @@ src/
 
   nam_model_loader.cpp      NAM inference wrapper (amp + pedal)
   impersonator.cpp          pickup-shaping EQ pedal
-  pitch_shifter.cpp         Rubber Band / Signalsmith streaming engines
+  pitch_shifter.cpp         splice / Rubber Band / Signalsmith streaming engines
   digital_capo.cpp          semitone pitch stage
   drop_tuner.cpp            detection-only tuner
   noise_gate.cpp

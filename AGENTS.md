@@ -63,7 +63,7 @@ src/
   PluginEditor.*            JUCE editor and custom hardware UI
   nam_model_loader.cpp      NAM inference wrapper
   impersonator.cpp          pickup-shaping EQ pedal
-  pitch_shifter.cpp         Rubber Band / Signalsmith streaming engines
+  pitch_shifter.cpp         time-domain splice / Rubber Band / Signalsmith engines
   digital_capo.cpp          shared pitch stage
   drop_tuner.cpp            detection-only tuner
   noise_gate.cpp

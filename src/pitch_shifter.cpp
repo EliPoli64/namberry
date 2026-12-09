@@ -124,10 +124,10 @@ enum class EnginePreference
 };
 
 // Test and diagnostic hook. NAMBERRY_PITCH_ENGINE=stretch forces the
-// self-contained fallback and NAMBERRY_PITCH_ENGINE=rubberband forces the
-// optional runtime library, so the offline tests exercise the same engine no
-// matter which libraries happen to be installed on the host. Unset keeps the
-// automatic choice (Rubber Band when available, Stretch otherwise).
+// self-contained phase-vocoder fallback and NAMBERRY_PITCH_ENGINE=rubberband
+// forces the optional runtime library for the Quality engine. Low Latency
+// always uses the built-in splice engine. Unset keeps the automatic choice
+// (Rubber Band when available, Stretch otherwise) for Quality.
 EnginePreference readEnginePreference()
 {
     static const EnginePreference preference = []
@@ -366,6 +366,844 @@ private:
     std::array<float*, 8> outputPointers_ {};
 };
 
+//==============================================================================
+// Time-domain splice shifter used by the Low Latency mode.
+//
+// A phase vocoder needs an analysis window spanning many periods, so it cannot
+// work at a few milliseconds. This engine instead plays the input back at the
+// transposition ratio with two short read heads and jumps a head back to the
+// other end of a ~10 ms delay line whenever it reaches a boundary. The jump is
+// hidden by a short equal-power crossfade. An 80 ms input history feeds an
+// autocorrelation tracker; the detected period places the splice on the nearest
+// whole-period jump and a cumulative phase-error search picks the jump that
+// keeps the output phase locked. The tracker never adds latency.
+//
+// The whole wet signal stays inside [minDelay, maxDelay] behind the write head,
+// so the reported latency is the maximum delay and the dry path can be aligned
+// with a plain fixed delay.
+class SpliceEngine final : public PitchEngine
+{
+public:
+    bool prepare (const juce::dsp::ProcessSpec& spec,
+                  PitchShifter::QualityMode /*quality*/) override
+    {
+        numChannels_ = std::min (8, std::max (1, static_cast<int> (spec.numChannels)));
+        maxBlockSize_ = std::max (1, static_cast<int> (spec.maximumBlockSize));
+        sampleRate_ = spec.sampleRate;
+
+        maxDelay_ = std::max (16, static_cast<int> (std::lround (0.010 * sampleRate_)));
+        minDelay_ = std::max (4, static_cast<int> (std::lround (0.00017 * sampleRate_)));
+
+        if (minDelay_ >= maxDelay_ - 8)
+            minDelay_ = std::max (4, maxDelay_ / 8);
+
+        span_ = maxDelay_ - minDelay_;
+        latencySamples_ = maxDelay_;
+
+        // The crossfade is long enough to hide the splice but short enough that
+        // the incoming grain still has drift room. The actual length is chosen
+        // per block from the ratio; this is the upper bound.
+        desiredFadeLength_ = std::max (16, std::min (
+            static_cast<int> (std::lround (0.002 * sampleRate_)),
+            span_ / 2 - 2));
+        fadeLength_ = desiredFadeLength_;
+
+        // Analysis history for the period tracker. It is read behind the write
+        // head and does not contribute to the reported latency.
+        pitchAnalysisSize_ = std::max (512, static_cast<int> (std::lround (0.060 * sampleRate_)));
+        pitchDecimation_ = std::max (1, static_cast<int> (std::lround (sampleRate_ / 8000.0)));
+        pitchHop_ = std::max (128, static_cast<int> (std::lround (0.010 * sampleRate_)));
+
+        // A longer window feeds the spectral chord detector. More history does
+        // not add latency because it is read behind the write head.
+        fftOrder_ = 11;
+
+        while ((1 << fftOrder_) < static_cast<int> (0.080 * sampleRate_))
+            ++fftOrder_;
+
+        fftSize_ = 1 << fftOrder_;
+        pitchAnalysisSize_ = std::max (fftSize_, pitchAnalysisSize_);
+
+        fft_ = std::make_unique<juce::dsp::FFT> (fftOrder_);
+        fftData_.assign (static_cast<size_t> (fftSize_ * 2), 0.0f);
+        fftWindow_.assign (static_cast<size_t> (fftSize_), 0.0f);
+
+        for (int i = 0; i < fftSize_; ++i)
+        {
+            fftWindow_[static_cast<size_t> (i)] = 0.5f - 0.5f * std::cos (
+                2.0f * juce::MathConstants<float>::pi * static_cast<float> (i)
+                / static_cast<float> (fftSize_ - 1));
+        }
+
+        const int srDec = std::max (1, static_cast<int> (sampleRate_ / pitchDecimation_));
+        pitchMinLag_ = std::max (2, static_cast<int> (std::lround (srDec / 1200.0)));
+        pitchMaxLag_ = std::max (
+            pitchMinLag_ + 2,
+            std::min (pitchAnalysisSize_ / (2 * pitchDecimation_),
+                      static_cast<int> (std::lround (srDec / 70.0))));
+
+        capacity_ = 1;
+
+        while (capacity_ < std::max (maxDelay_ + 256 + 8, pitchAnalysisSize_ + 8))
+            capacity_ <<= 1;
+
+        mask_ = capacity_ - 1;
+
+        ring_.assign (static_cast<size_t> (numChannels_),
+                      std::vector<float> (static_cast<size_t> (capacity_), 0.0f));
+
+        analysis_.assign (static_cast<size_t> (pitchAnalysisSize_), 0.0f);
+        pitchScratch_.assign (
+            static_cast<size_t> (pitchAnalysisSize_ / pitchDecimation_ + 1), 0.0f);
+        pitchCorrelation_.assign (static_cast<size_t> (pitchMaxLag_ + 2), 0.0f);
+
+        fadeGains_.assign (static_cast<size_t> (desiredFadeLength_ + 1), 0.0f);
+
+        for (int i = 0; i <= desiredFadeLength_; ++i)
+        {
+            const float t = static_cast<float> (i) / static_cast<float> (desiredFadeLength_);
+            fadeGains_[static_cast<size_t> (i)] =
+                std::sin (t * juce::MathConstants<float>::halfPi);
+        }
+
+        reset();
+        return true;
+    }
+
+    void reset() override
+    {
+        for (auto& channel : ring_)
+            std::fill (channel.begin(), channel.end(), 0.0f);
+
+        writePos_ = 0;
+
+        std::fill (analysis_.begin(), analysis_.end(), 0.0f);
+        analysisWrite_ = 0;
+        analysisFilled_ = 0;
+        pitchSamplesSince_ = 0;
+        periodHistory_.fill (0.0f);
+        periodHistoryCount_ = 0;
+        periodHistoryIndex_ = 0;
+        periodSamples_ = 0.0;
+        periodCount_ = 0;
+        fundamentalCount_ = 0;
+        periods_.fill (0.0);
+        periodWeights_.fill (0.0f);
+        phaseErrors_.fill (0.0);
+
+        headDelay_[0] = static_cast<double> (maxDelay_);
+        headDelay_[1] = static_cast<double> (maxDelay_);
+        activeHead_ = 0;
+        fading_ = false;
+        fadePos_ = 0;
+        fadeLength_ = desiredFadeLength_;
+        fadeInvert_ = false;
+    }
+
+    void setTransposeSemitones (float semitones) override
+    {
+        semitones_ = juce::jlimit (-12.0f, 12.0f, semitones);
+        ratio_ = std::pow (2.0, static_cast<double> (semitones_) / 12.0);
+    }
+
+    // The splice engine is a time-domain resampler; Tone Match (formant
+    // correction) is meaningful only for the phase-vocoder engines.
+    void setTone (float) override {}
+
+    void process (const float* const* input, float* const* output, int numSamples) override
+    {
+        if (numSamples <= 0)
+            return;
+
+        const double drift = 1.0 - ratio_;
+        const bool moving = std::abs (drift) > 1.0e-12;
+        const double absDrift = std::abs (drift);
+
+        // Choose a crossfade that still leaves room for a meaningful splice
+        // jump: the incoming grain must be able to drift through the fade.
+        // Chords have several unrelated periods, so a longer fade smooths the
+        // mismatch that a single splice cannot resolve.
+        const int wantedFade = fundamentalCount_ >= 2
+            ? desiredFadeLength_ * 2
+            : desiredFadeLength_;
+
+        fadeLength_ = moving
+            ? std::min (wantedFade, std::max (8, static_cast<int> (
+                  static_cast<double> (span_) / (2.0 * absDrift))))
+            : wantedFade;
+
+        fadeLength_ = juce::jmin (fadeLength_, span_ - 4);
+
+        const int driftRoom = moving
+            ? static_cast<int> (std::ceil (absDrift * static_cast<double> (fadeLength_)))
+            : 0;
+        const int jumpRoom = std::max (0, span_ - driftRoom - 2);
+        const int minJump = moving ? std::min (jumpRoom, driftRoom + 2) : 0;
+        const int triggerLow = minDelay_ + driftRoom + 2;
+        const int triggerHigh = maxDelay_ - driftRoom - 2;
+
+        for (int i = 0; i < numSamples; ++i)
+        {
+            for (int ch = 0; ch < numChannels_; ++ch)
+                ring_[static_cast<size_t> (ch)][static_cast<size_t> (writePos_)] =
+                    input[static_cast<size_t> (ch)][i];
+
+            writePos_ = (writePos_ + 1) & mask_;
+
+            float mono = 0.0f;
+
+            for (int ch = 0; ch < numChannels_; ++ch)
+                mono += input[static_cast<size_t> (ch)][i];
+
+            analysis_[static_cast<size_t> (analysisWrite_)] =
+                mono / static_cast<float> (numChannels_);
+            analysisWrite_ = (analysisWrite_ + 1) % pitchAnalysisSize_;
+
+            if (analysisFilled_ < pitchAnalysisSize_)
+                ++analysisFilled_;
+
+            if (++pitchSamplesSince_ >= pitchHop_)
+            {
+                pitchSamplesSince_ = 0;
+                runPitchDetection();
+            }
+
+            if (fading_)
+            {
+                if (moving)
+                {
+                    headDelay_[fadeFrom_] += drift;
+                    headDelay_[fadeTo_] += drift;
+                    clampDelay (fadeFrom_);
+                    clampDelay (fadeTo_);
+                }
+            }
+            else if (moving)
+            {
+                headDelay_[activeHead_] += drift;
+                clampDelay (activeHead_);
+
+                if (drift < 0.0
+                    && headDelay_[activeHead_] <= static_cast<double> (triggerLow))
+                {
+                    startFade (true, jumpRoom, minJump);
+                }
+                else if (drift > 0.0
+                         && headDelay_[activeHead_] >= static_cast<double> (triggerHigh))
+                {
+                    startFade (false, jumpRoom, minJump);
+                }
+            }
+
+            const int from = fading_ ? fadeFrom_ : activeHead_;
+            const int to = fading_ ? fadeTo_ : activeHead_;
+            float gainFrom = 1.0f;
+            float gainTo = 0.0f;
+
+            if (fading_)
+            {
+                const int tableIndex = fadeLength_ > 0
+                    ? (fadePos_ * desiredFadeLength_) / fadeLength_
+                    : desiredFadeLength_;
+                const float fade = fadeGains_[static_cast<size_t> (
+                    juce::jlimit (0, desiredFadeLength_, tableIndex))];
+                gainTo = fade;
+                gainFrom = std::sqrt (juce::jmax (0.0f, 1.0f - fade * fade));
+            }
+
+            for (int ch = 0; ch < numChannels_; ++ch)
+            {
+                const float a = readHermite (ch, headDelay_[from]);
+                float b = fading_ ? readHermite (ch, headDelay_[to]) : 0.0f;
+
+                if (fading_ && fadeInvert_)
+                    b = -b;
+
+                output[static_cast<size_t> (ch)][i] = gainFrom * a + gainTo * b;
+            }
+
+            if (fading_ && ++fadePos_ >= fadeLength_)
+            {
+                activeHead_ = fadeTo_;
+                fading_ = false;
+                fadePos_ = 0;
+            }
+        }
+    }
+
+    int getLatencySamples() const noexcept override { return latencySamples_; }
+    bool isReady() const noexcept override { return true; }
+    const char* getName() const noexcept override { return "Splice"; }
+
+private:
+    void clampDelay (int head)
+    {
+        // The scheduling triggers before the hard bounds, so this is only a
+        // safety net for extreme ratio changes. Delays must stay positive and
+        // leave room for the Hermite read.
+        headDelay_[head] = juce::jlimit (3.0,
+                                         static_cast<double> (maxDelay_),
+                                         headDelay_[head]);
+    }
+
+    float readHermite (int channel, double delay) const
+    {
+        const auto& buffer = ring_[static_cast<size_t> (channel)];
+        const double position = static_cast<double> (writePos_) - delay;
+        const double base = std::floor (position);
+        const int index = static_cast<int> (base);
+        const float fraction = static_cast<float> (position - base);
+
+        const int i0 = (index - 1 + capacity_) & mask_;
+        const int i1 = (index + capacity_) & mask_;
+        const int i2 = (index + 1 + capacity_) & mask_;
+        const int i3 = (index + 2 + capacity_) & mask_;
+
+        const float y0 = buffer[static_cast<size_t> (i0)];
+        const float y1 = buffer[static_cast<size_t> (i1)];
+        const float y2 = buffer[static_cast<size_t> (i2)];
+        const float y3 = buffer[static_cast<size_t> (i3)];
+
+        const float c0 = y1;
+        const float c1 = 0.5f * (y2 - y0);
+        const float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
+        const float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+
+        return ((c3 * fraction + c2) * fraction + c1) * fraction + c0;
+    }
+
+    static double wrapToPi (double phase)
+    {
+        const double twoPi = 2.0 * juce::MathConstants<double>::pi;
+        phase = std::fmod (phase + juce::MathConstants<double>::pi, twoPi);
+
+        if (phase < 0.0)
+            phase += twoPi;
+
+        return phase - juce::MathConstants<double>::pi;
+    }
+
+    void startFade (bool hitLow, int jumpRoom, int minJump)
+    {
+        const int other = 1 - activeHead_;
+        const int lowJump = juce::jlimit (0, jumpRoom, minJump);
+        const double twoPi = 2.0 * juce::MathConstants<double>::pi;
+
+        // With several non-harmonic periods there is no exact splice. Dithering
+        // the phase target keeps the residual error from locking into a
+        // coherent ghost of the original chord.
+        const double dither = fundamentalCount_ >= 2
+            ? (static_cast<double> (random_.nextFloat()) * 2.0 - 1.0) * 1.0
+            : 0.0;
+
+        int bestJump = jumpRoom;
+        bool bestInvert = false;
+        double bestScore = 1.0e9;
+
+        double longestPeriod = 0.0;
+
+        for (int p = 0; p < periodCount_; ++p)
+            longestPeriod = std::max (longestPeriod, periods_[static_cast<size_t> (p)]);
+
+        if (periodCount_ > 0 && jumpRoom > lowJump)
+        {
+            // Inversion is a half-period correction. Use it only when the
+            // period is more than twice the jump range, so it never colours
+            // notes that can align directly.
+            const bool allowInversion =
+                longestPeriod > 2.0 * static_cast<double> (jumpRoom);
+
+            for (int jump = lowJump; jump <= jumpRoom; ++jump)
+            {
+                // Prefer the largest jump on a tie: it keeps the incoming head
+                // away from the boundary and reduces the splice rate.
+                const double tieBreak = 1.0e-3
+                    * static_cast<double> (jumpRoom - jump)
+                    / static_cast<double> (jumpRoom + 1);
+
+                double weightedError = 0.0;
+                double weightedInverted = 0.0;
+                double weightSum = 0.0;
+
+                for (int p = 0; p < periodCount_; ++p)
+                {
+                    const double period = periods_[static_cast<size_t> (p)];
+
+                    if (period <= 4.0)
+                        continue;
+
+                    const double weight = periodWeights_[static_cast<size_t> (p)];
+                    const double phase = phaseErrors_[static_cast<size_t> (p)]
+                        + dither
+                        - twoPi * static_cast<double> (jump) / period;
+
+                    weightedError += weight * wrapToPi (phase) * wrapToPi (phase);
+                    weightedInverted += weight
+                        * wrapToPi (phase + juce::MathConstants<double>::pi)
+                        * wrapToPi (phase + juce::MathConstants<double>::pi);
+                    weightSum += weight;
+                }
+
+                const double direct = (weightSum > 0.0 ? weightedError / weightSum : 0.0)
+                                    + tieBreak;
+
+                if (direct < bestScore)
+                {
+                    bestScore = direct;
+                    bestJump = jump;
+                    bestInvert = false;
+                }
+
+                if (allowInversion)
+                {
+                    const double inverted = (weightSum > 0.0
+                                                 ? weightedInverted / weightSum
+                                                 : 0.0)
+                                          + tieBreak + 1.0e-6;
+
+                    if (inverted < bestScore)
+                    {
+                        bestScore = inverted;
+                        bestJump = jump;
+                        bestInvert = true;
+                    }
+                }
+            }
+        }
+        else
+        {
+            bestJump = jumpRoom;
+        }
+
+        bestJump = juce::jlimit (lowJump, jumpRoom, bestJump);
+
+        if (periodCount_ > 0)
+        {
+            for (int p = 0; p < periodCount_; ++p)
+            {
+                const double period = periods_[static_cast<size_t> (p)];
+
+                if (period <= 4.0)
+                    continue;
+
+                phaseErrors_[static_cast<size_t> (p)] = wrapToPi (
+                    phaseErrors_[static_cast<size_t> (p)]
+                    - twoPi * static_cast<double> (bestJump) / period
+                    + (bestInvert ? juce::MathConstants<double>::pi : 0.0));
+            }
+        }
+        else
+        {
+            phaseErrors_.fill (0.0);
+        }
+
+        const double oldDelay = headDelay_[activeHead_];
+        double newDelay = hitLow
+            ? oldDelay + static_cast<double> (bestJump)
+            : oldDelay - static_cast<double> (bestJump);
+
+        newDelay = juce::jlimit (static_cast<double> (minDelay_),
+                                 static_cast<double> (maxDelay_),
+                                 newDelay);
+
+        headDelay_[other] = newDelay;
+        fadeFrom_ = activeHead_;
+        fadeTo_ = other;
+        fadePos_ = 0;
+        fadeInvert_ = bestInvert;
+        fading_ = true;
+    }
+
+    void runAutocorrelation()
+    {
+        const int decimation = pitchDecimation_;
+        const int length = pitchAnalysisSize_ / decimation;
+
+        if (length < 64 || pitchCorrelation_.size() < 4)
+            return;
+
+        int read = analysisWrite_;
+        double mean = 0.0;
+
+        for (int i = 0; i < length; ++i)
+        {
+            float sum = 0.0f;
+
+            for (int j = 0; j < decimation; ++j)
+            {
+                sum += analysis_[static_cast<size_t> (read)];
+                read = (read + 1) % pitchAnalysisSize_;
+            }
+
+            const float value = sum / static_cast<float> (decimation);
+            pitchScratch_[static_cast<size_t> (i)] = value;
+            mean += value;
+        }
+
+        mean /= static_cast<double> (length);
+
+        for (int i = 0; i < length; ++i)
+            pitchScratch_[static_cast<size_t> (i)] -= static_cast<float> (mean);
+
+        const int minLag = std::max (2, pitchMinLag_);
+        const int maxLag = std::min (std::min (length / 2, pitchMaxLag_),
+                                     static_cast<int> (pitchCorrelation_.size()) - 2);
+
+        if (maxLag <= minLag + 2)
+            return;
+
+        std::fill (pitchCorrelation_.begin(), pitchCorrelation_.end(), 0.0f);
+        float globalMax = -1.0f;
+
+        for (int lag = minLag; lag <= maxLag; ++lag)
+        {
+            double corr = 0.0;
+            double norm1 = 0.0;
+            double norm2 = 0.0;
+
+            for (int i = 0; i + lag < length; ++i)
+            {
+                const double a = pitchScratch_[static_cast<size_t> (i)];
+                const double b = pitchScratch_[static_cast<size_t> (i + lag)];
+
+                corr += a * b;
+                norm1 += a * a;
+                norm2 += b * b;
+            }
+
+            const double norm = std::sqrt (norm1 * norm2);
+
+            if (norm > 0.0)
+            {
+                const float value = static_cast<float> (corr / norm);
+                pitchCorrelation_[static_cast<size_t> (lag)] = value;
+                globalMax = std::max (globalMax, value);
+            }
+        }
+
+        if (globalMax <= 0.0f)
+            return;
+
+        const float threshold = std::max (0.5f, globalMax * 0.6f);
+        int bestLag = 0;
+        float bestValue = 0.0f;
+
+        for (int lag = minLag + 1; lag < maxLag; ++lag)
+        {
+            const float value = pitchCorrelation_[static_cast<size_t> (lag)];
+
+            if (value >= threshold
+                && value >= pitchCorrelation_[static_cast<size_t> (lag - 1)]
+                && value >= pitchCorrelation_[static_cast<size_t> (lag + 1)])
+            {
+                bestLag = lag;
+                bestValue = value;
+                break;
+            }
+        }
+
+        if (bestLag == 0)
+        {
+            for (int lag = minLag; lag <= maxLag; ++lag)
+            {
+                if (pitchCorrelation_[static_cast<size_t> (lag)] > bestValue)
+                {
+                    bestValue = pitchCorrelation_[static_cast<size_t> (lag)];
+                    bestLag = lag;
+                }
+            }
+        }
+
+        if (bestLag <= 0 || bestValue < 0.55f)
+            return;
+
+        float delta = 0.0f;
+        const float c0 = pitchCorrelation_[static_cast<size_t> (bestLag - 1)];
+        const float c1 = pitchCorrelation_[static_cast<size_t> (bestLag)];
+        const float c2 = pitchCorrelation_[static_cast<size_t> (bestLag + 1)];
+        const float denominator = c0 - 2.0f * c1 + c2;
+
+        if (std::abs (denominator) > 1.0e-6f)
+            delta = juce::jlimit (-1.0f, 1.0f, 0.5f * (c0 - c2) / denominator);
+
+        const float period = (static_cast<float> (bestLag) + delta)
+                           * static_cast<float> (decimation);
+
+        if (period <= 0.0f)
+            return;
+
+        periodHistory_[static_cast<size_t> (periodHistoryIndex_)] = period;
+        periodHistoryIndex_ = (periodHistoryIndex_ + 1) % static_cast<int> (periodHistory_.size());
+        periodHistoryCount_ = std::min (periodHistoryCount_ + 1,
+                                        static_cast<int> (periodHistory_.size()));
+
+        float sorted[5];
+
+        for (int i = 0; i < periodHistoryCount_; ++i)
+            sorted[i] = periodHistory_[static_cast<size_t> (i)];
+
+        std::sort (sorted, sorted + periodHistoryCount_);
+        const float median = sorted[periodHistoryCount_ / 2];
+
+        if (median <= 0.0f)
+            return;
+
+        periodSamples_ = static_cast<double> (median);
+    }
+
+    void runPitchDetection()
+    {
+        runAutocorrelation();
+        updatePeriodCandidates();
+    }
+
+    void updatePeriodCandidates()
+    {
+        std::array<double, kMaxPeriods> newPeriods {};
+        std::array<float, kMaxPeriods> newWeights {};
+        int newCount = 0;
+        fundamentalCount_ = 0;
+
+        if (fft_ != nullptr && analysisFilled_ >= fftSize_)
+        {
+            std::fill (fftData_.begin(), fftData_.end(), 0.0f);
+
+            int read = (analysisWrite_ - fftSize_ + pitchAnalysisSize_)
+                     % pitchAnalysisSize_;
+
+            for (int i = 0; i < fftSize_; ++i)
+            {
+                fftData_[static_cast<size_t> (i)] =
+                    analysis_[static_cast<size_t> (read)]
+                    * fftWindow_[static_cast<size_t> (i)];
+                read = (read + 1) % pitchAnalysisSize_;
+            }
+
+            fft_->performFrequencyOnlyForwardTransform (fftData_.data());
+
+            const int bins = fftSize_ / 2;
+            float maxMagnitude = 0.0f;
+
+            for (int b = 1; b < bins; ++b)
+                maxMagnitude = std::max (maxMagnitude, fftData_[static_cast<size_t> (b)]);
+
+
+            if (maxMagnitude > 0.0f)
+            {
+                struct SpectralPeak
+                {
+                    double frequency;
+                    float magnitude;
+                };
+
+                std::array<SpectralPeak, 12> peaks {};
+                int peakCount = 0;
+                const float threshold = maxMagnitude * 0.12f;
+                const int minBin = std::max (
+                    1, static_cast<int> (std::lround (60.0 * fftSize_ / sampleRate_)));
+
+                for (int b = minBin + 1; b < bins - 1
+                                           && peakCount < static_cast<int> (peaks.size()); ++b)
+                {
+                    const float m0 = fftData_[static_cast<size_t> (b - 1)];
+                    const float m1 = fftData_[static_cast<size_t> (b)];
+                    const float m2 = fftData_[static_cast<size_t> (b + 1)];
+
+                    if (m1 < threshold || m1 < m0 || m1 < m2)
+                        continue;
+
+                    double delta = 0.0;
+                    const double denominator = m0 - 2.0 * m1 + m2;
+
+                    if (std::abs (denominator) > 1.0e-9)
+                        delta = 0.5 * (m0 - m2) / denominator;
+
+                    delta = juce::jlimit (-0.5, 0.5, delta);
+                    const double frequency = (b + delta) * sampleRate_ / fftSize_;
+                    peaks[static_cast<size_t> (peakCount++)] = { frequency, m1 };
+                }
+
+                std::sort (peaks.begin(), peaks.begin() + peakCount,
+                           [] (const SpectralPeak& a, const SpectralPeak& b)
+                           { return a.frequency < b.frequency; });
+
+                int fundamentalCount = 0;
+
+                for (int i = 0; i < peakCount && newCount < kMaxPeriods; ++i)
+                {
+                    const double frequency = peaks[static_cast<size_t> (i)].frequency;
+
+                    if (frequency <= 0.0)
+                        continue;
+
+                    bool duplicate = false;
+                    bool harmonic = false;
+
+                    for (int j = 0; j < newCount; ++j)
+                    {
+                        const double acceptedFrequency = sampleRate_ / newPeriods[static_cast<size_t> (j)];
+                        const double ratio = frequency / acceptedFrequency;
+
+                        if (std::abs (ratio - 1.0) < 0.05)
+                        {
+                            duplicate = true;
+                            break;
+                        }
+
+                        if (ratio >= 1.9
+                            && std::abs (ratio - std::round (ratio)) < 0.08)
+                        {
+                            harmonic = true;
+                        }
+                    }
+
+                    if (duplicate)
+                        continue;
+
+                    newPeriods[static_cast<size_t> (newCount)] = sampleRate_ / frequency;
+                    newWeights[static_cast<size_t> (newCount)] = juce::jlimit (
+                        0.2f, 1.0f,
+                        peaks[static_cast<size_t> (i)].magnitude / maxMagnitude);
+
+                    if (!harmonic)
+                        ++fundamentalCount;
+
+                    ++newCount;
+                }
+
+                fundamentalCount_ = fundamentalCount;
+            }
+        }
+
+        // A single spectral peak is usually a monophonic note. Add the accurate
+        // autocorrelation period when it is an octave-family relation, so a weak
+        // fundamental still drives the splice.
+        if (fundamentalCount_ == 1 && periodSamples_ > 4.0
+            && newCount < kMaxPeriods)
+        {
+            bool present = false;
+            bool multiple = false;
+
+            for (int j = 0; j < newCount; ++j)
+            {
+                const double ratio = periodSamples_ / newPeriods[static_cast<size_t> (j)];
+
+                if (std::abs (ratio - 1.0) < 0.05)
+                    present = true;
+
+                if (ratio >= 1.9
+                    && std::abs (ratio - std::round (ratio)) < 0.12)
+                {
+                    multiple = true;
+                }
+            }
+
+            if (!present && multiple)
+            {
+                newPeriods[static_cast<size_t> (newCount)] = periodSamples_;
+                newWeights[static_cast<size_t> (newCount)] = 0.8f;
+                ++newCount;
+            }
+        }
+
+        if (newCount == 0 && periodSamples_ > 4.0)
+        {
+            newPeriods[0] = periodSamples_;
+            newWeights[0] = 1.0f;
+            newCount = 1;
+            fundamentalCount_ = 1;
+        }
+
+        if (newCount == 0)
+            return;
+
+        // A single note should be driven by its median-smoothed
+        // autocorrelation period. The spectral pass is only needed to find the
+        // distinct partials of a chord; its instantaneous period estimates
+        // would make the monophonic splice jitter.
+        if (fundamentalCount_ < 2 && periodSamples_ > 4.0)
+        {
+            newPeriods[0] = periodSamples_;
+            newWeights[0] = 1.0f;
+            newCount = 1;
+        }
+
+        bool changed = newCount != periodCount_;
+
+        for (int i = 0; i < std::min (newCount, periodCount_) && ! changed; ++i)
+        {
+            if (std::abs (newPeriods[static_cast<size_t> (i)]
+                          - periods_[static_cast<size_t> (i)])
+                > 0.05 * periods_[static_cast<size_t> (i)])
+            {
+                changed = true;
+            }
+        }
+
+        if (changed)
+            phaseErrors_.fill (0.0);
+
+        periods_ = newPeriods;
+        periodWeights_ = newWeights;
+        periodCount_ = newCount;
+    }
+
+    double sampleRate_ = 48000.0;
+    int numChannels_ = 2;
+    int maxBlockSize_ = 512;
+    int capacity_ = 2048;
+    int mask_ = 2047;
+    std::vector<std::vector<float>> ring_;
+    int writePos_ = 0;
+
+    float semitones_ = 0.0f;
+    double ratio_ = 1.0;
+
+    int minDelay_ = 8;
+    int maxDelay_ = 144;
+    int span_ = 136;
+    int latencySamples_ = 144;
+    int desiredFadeLength_ = 48;
+    int fadeLength_ = 48;
+
+    double headDelay_[2] = { 144.0, 144.0 };
+    int activeHead_ = 0;
+    bool fading_ = false;
+    int fadePos_ = 0;
+    int fadeFrom_ = 0;
+    int fadeTo_ = 0;
+    bool fadeInvert_ = false;
+    std::vector<float> fadeGains_;
+
+    std::vector<float> analysis_;
+    int analysisWrite_ = 0;
+    int analysisFilled_ = 0;
+    std::unique_ptr<juce::dsp::FFT> fft_;
+    int fftOrder_ = 12;
+    int fftSize_ = 4096;
+    std::vector<float> fftData_;
+    std::vector<float> fftWindow_;
+    int pitchAnalysisSize_ = 1440;
+    int pitchDecimation_ = 6;
+    int pitchHop_ = 960;
+    int pitchSamplesSince_ = 0;
+    std::vector<float> pitchScratch_;
+    std::vector<float> pitchCorrelation_;
+    int pitchMinLag_ = 2;
+    int pitchMaxLag_ = 100;
+    std::array<float, 5> periodHistory_ {};
+    int periodHistoryCount_ = 0;
+    int periodHistoryIndex_ = 0;
+    double periodSamples_ = 0.0;
+    static constexpr int kMaxPeriods = 3;
+    juce::Random random_ { 0x51ced };
+    std::array<double, kMaxPeriods> periods_ {};
+    std::array<float, kMaxPeriods> periodWeights_ {};
+    std::array<double, kMaxPeriods> phaseErrors_ {};
+    int periodCount_ = 0;
+    int fundamentalCount_ = 0;
+};
+
 class RubberBandEngine final : public PitchEngine
 {
 public:
@@ -593,12 +1431,25 @@ void PitchShifter::prepare (const juce::dsp::ProcessSpec& spec, QualityMode qual
     for (int i = 0; i < 2; ++i)
     {
         const auto mode = i == 0 ? QualityMode::lowLatency : QualityMode::quality;
-        auto engine = createEngine (preferRubberBand);
+        std::unique_ptr<PitchEngine> engine;
 
-        if (! engine->prepare (spec, mode))
+        if (mode == QualityMode::lowLatency)
         {
-            engine = std::make_unique<StretchEngine>();
+            // Low Latency is always the deterministic 10 ms splice engine. This
+            // also keeps "quality off" genuinely low-latency when Rubber Band is
+            // installed, instead of inheriting its much longer block size.
+            engine = std::make_unique<SpliceEngine>();
             engine->prepare (spec, mode);
+        }
+        else
+        {
+            engine = createEngine (preferRubberBand);
+
+            if (! engine->prepare (spec, mode))
+            {
+                engine = std::make_unique<StretchEngine>();
+                engine->prepare (spec, mode);
+            }
         }
 
         impl_->engines[static_cast<size_t> (i)] = std::move (engine);

@@ -25,7 +25,7 @@
 | **NAM Inference** | **NeuralAmpModelerCore** or **NeuralAudio** | `NeuralAmpModelerCore` is the official high-performance DSP library for running `.nam` models (WaveNet, LSTM, ConvNet, Linear). `NeuralAudio` is an alternative that offers A1/A2 support with a simpler API and MIT license. |
 | **Build System** | **CMake** (v3.22+) | Enables reproducible cross-platform builds and static linking of JUCE modules and third-party dependencies. |
 | **IR Loading** | **JUCE `dsp::Convolution`** | Built-in JUCE module for zero-latency, real-time convolution with support for loading WAV/AIFF files. |
-| **Drop Tuner / Pitch Stage** | **Rubber Band / Signalsmith Stretch** | The tuner detects the fundamental for display; one shared −12…+12 semitone stage handles capo and drop tuning with a mix control. Rubber Band is used when available at runtime, with a self-contained Stretch fallback. Both engines use a fixed-size streaming wrapper and report a measured active latency, zero when inactive. |
+| **Drop Tuner / Pitch Stage** | **Splice / Rubber Band / Signalsmith Stretch** | The tuner detects the fundamental for display; one shared −12…+12 semitone stage handles capo and drop tuning with a mix control. Low Latency uses a ~10 ms period-tracked time-domain splice engine; Quality uses Rubber Band when available at runtime, with a self-contained Stretch fallback. All engines use fixed-size streaming and report a measured active latency, zero when inactive. |
 | **UI** | **JUCE `Component`** / **Visage** (optional) | JUCE’s native UI components are sufficient; Visage can be used for GPU-accelerated custom rendering if needed. |
 
 ---
@@ -125,7 +125,7 @@ The header **Performance** toggle (parameter ID `reducedMotion`, kept for state 
   - `Reverb` (algorithmic or convolution-based)
   - `DropTuner` (fundamental frequency detection for the tuner display)
   - `Impersonator` (bridge/neck pickup-shaping preamp)
-  - `PitchShifter` (Rubber Band / Signalsmith streaming pitch engines)
+  - `PitchShifter` (splice / Rubber Band / Signalsmith streaming pitch engines)
   - `DigitalCapo` (shared semitone pitch stage)
 
 ---
@@ -233,17 +233,17 @@ The header **Performance** toggle (parameter ID `reducedMotion`, kept for state 
 - **Goal**: Transpose the guitar by a selected number of semitones, covering both capo (up) and drop-tuning (down) use.
 - **Implementation**:
   - **Semitones**: a single −12…+12 control shared by capo and drop tuning.
-  - **Tone Match**: auto-corrects the formant envelope to match the source guitar (0–100%). At 100% the original formants are held in place so detuning down does not darken the instrument; at 0% the formants shift naturally with the pitch. Blends continuously on both engines.
+  - **Tone Match**: auto-corrects the formant envelope to match the source guitar (0–100%). At 100% the original formants are held in place so detuning down does not darken the instrument; at 0% the formants shift naturally with the pitch. Implemented by the Quality engines only; the Low Latency splice engine is a time-domain resampler.
   - **Mix/Dry-Wet**: blends the dry signal with the transposed signal (default 100% wet); the dry signal is delayed only while pitch shifting is active.
-  - **Quality mode**: Low Latency and Quality modes select different analysis windows/engines.
-  - **Pitch engines**: a real-time Rubber Band engine is preferred when its runtime library is available, with a self-contained Signalsmith Stretch fallback. Both use fixed-size input/output FIFOs so arbitrary host block sizes and sample rates cannot reallocate or corrupt engine state. Low Latency and Quality modes are selectable.
-  - **Stretch analysis geometry**: Low Latency uses a 50 ms STFT block with a 3 ms hop, Quality a 100 ms block with a 5 ms hop. The block size sets the reported latency (50 ms / 100 ms); the hop is the phase vocoder's frame advance, and a long hop biases the transposed partial sharp (up to ~20–40 cents at guitar low E with a 5 ms hop), so it is kept short.
-  - **Fallback accuracy**: the Stretch fallback transposes within roughly ±13 cents across the guitar range (82–440 Hz), up to ±23 cents at 96 kHz in Low Latency mode, against well under 1 cent for Rubber Band. Its frequency resolution is bound by the analysis window, so very low output notes drift more: dropping guitar low E by 12 semitones lands near 41 Hz, where a 50 ms window resolves only ~19 Hz, and the result can drift by up to ~±30 cents.
-  - **Engine selection**: the engine is chosen at `prepare()` time — Rubber Band when its runtime library is present, otherwise the Stretch fallback. `NAMBERRY_PITCH_ENGINE=stretch|rubberband` overrides that choice so the offline tests measure the same engine on every host; an unavailable Rubber Band library falls back to Stretch.
-  - While active, the stage reports its Stretch latency to the host via `setLatencySamples()`; while inactive it reports 0.
-  - While active, the dry path is delayed by the Stretch latency so the blend stays time-aligned, and it is mono-summed so it is always panned dead centre. When inactive, the dry signal passes immediately.
+  - **Quality mode**: Low Latency uses a self-contained time-domain splice engine; Quality uses a phase-vocoder engine.
+  - **Pitch engines**: Low Latency always uses the built-in splice engine (~10 ms delay line, period-tracked splice placement). Quality prefers a real-time Rubber Band engine when its runtime library is available, with a self-contained Signalsmith Stretch fallback. All use fixed-size buffers so arbitrary host block sizes and sample rates cannot reallocate or corrupt engine state.
+  - **Stretch analysis geometry (Quality)**: a 100 ms STFT block with a 5 ms hop. The block size sets the reported latency; the hop is the phase vocoder's frame advance, and a long hop biases the transposed partial sharp, so it is kept short.
+  - **Accuracy**: the splice engine tracks the full guitar range within about 8 cents at low E and about 0.02 cents at 220 Hz in the offline tests. It uses an 80 ms spectral pass to detect chord partials and a weighted multi-period phase metric; triads stay dominant, while a perfect fifth can leave one partial because it has no common period inside the window. The Stretch fallback is within roughly ±13 cents across the guitar range, up to ±23 cents at 96 kHz; Rubber Band is well under 1 cent.
+  - **Engine selection**: Low Latency always uses the splice engine. Quality picks Rubber Band when its runtime library is present, otherwise Stretch. `NAMBERRY_PITCH_ENGINE=stretch|rubberband` overrides the Quality choice for tests; an unavailable Rubber Band library falls back to Stretch.
+  - While active, the stage reports its pitch-engine latency to the host via `setLatencySamples()`; while inactive it reports 0.
+  - While active, the dry path is delayed by the pitch latency so the blend stays time-aligned, and it is mono-summed so it is always panned dead centre. When inactive, the dry signal passes immediately.
   - The stage runs at the head of the chain (after the tuner detector, before the gate/compressor), so every downstream stage sees the transposed signal.
-  - Stretch processing is skipped while the stage is inactive; bypassed, 0-semitone or 0% mix states output immediate dry signal.
+  - Pitch processing is skipped while the stage is inactive; bypassed, 0-semitone or 0% mix states output immediate dry signal.
 - **Controls**: Semitones (−12…+12), Tone Match (0–100%), mix level (0–100%), bypass footswitch.
 
 ### 4.12 Preset save/load

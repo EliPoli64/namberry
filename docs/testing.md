@@ -89,6 +89,7 @@ TEST=./build-standalone/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTes
 "$TEST" --pitch-low
 "$TEST" --pitch-robust
 "$TEST" --pitch-blocks
+"$TEST" --pitch-chords
 ```
 
 Fixture/diagnostic modes:
@@ -132,7 +133,7 @@ The no-argument smoke test uses the dry/effect chain without a NAM model.
 | `--impersonator` | Both pickup-direction curves, Level, bypass |
 | `--acoustic-sim` | Bypass passthrough, Body/Top/Piezo curves, Level, all modes, click-free changes |
 | `--acoustic-auto-off` | Force-bypass/restore of distortion, EQ, IR and boost; respects manual changes; preset is ground truth |
-| `--tone-match` | Tone Match keeps the source brighter than a natural detune |
+| `--tone-match` | Quality-mode Tone Match keeps the source brighter than a natural detune |
 | `--midi` | Learn/bind/apply, 0–127 scaling, bool thresholds, one-to-one remapping, unmap, learn cancel, settings persistence, serialization |
 | `--ir-level` | Unity across Blend (0, 0.25, 0.5, 1) and dry passthrough with no IR |
 | `--ir-state` | Legacy four-slot IR → `irBlend` migration |
@@ -141,11 +142,12 @@ The no-argument smoke test uses the dry/effect chain without a NAM model.
 | `--spectrum` | 1 kHz tone lands in the right bin at the expected level and decays |
 | `--dry-center` | Both channels identical when fully dry |
 | `--detector` | Pitch detection across 82.41–440 Hz |
-| `--detected-stage` | Detector → Stretch pitch stage |
+| `--detected-stage` | Detector → Low Latency pitch stage |
 | `--pitch` | Pitch accuracy and dry/bypass behavior |
 | `--pitch-low` | Low-note tracking at guitar low E and drop tuning |
 | `--pitch-robust` | Sample-rate and randomized host-block robustness in both quality modes |
-| `--pitch-blocks` | Stretch at 128, 192, 256 and 512-sample host blocks |
+| `--pitch-blocks` | Low Latency splice at 128, 192, 256 and 512-sample host blocks |
+| `--pitch-chords` | C major triad and E5 power chord: shifted notes dominate, no partial collapses |
 | `--persist` | Restore selected amp, pedal and IR paths; skips if local fixtures are missing |
 | `--dirs` | Set the amp, pedal and IR root directories |
 | `<model.nam>` | Full processor with a NAM model |
@@ -154,20 +156,28 @@ The no-argument smoke test uses the dry/effect chain without a NAM model.
 
 ## Pitch engine selection
 
-The pitch stage picks Rubber Band when its runtime library is installed and the
-Signalsmith Stretch fallback otherwise, so reported numbers depend on the
-machine. Force an engine with `NAMBERRY_PITCH_ENGINE`:
+Low Latency always uses the built-in splice engine, so its numbers are the same
+on every machine. Quality picks Rubber Band when its runtime library is installed
+and the Signalsmith Stretch fallback otherwise, so Quality numbers depend on the
+host. Force the Quality engine with `NAMBERRY_PITCH_ENGINE`:
 
 ```bash
-# Always exercise the fallback that ships without Rubber Band
+# Always exercise the Quality fallback that ships without Rubber Band
 NAMBERRY_PITCH_ENGINE=stretch "$TEST" --pitch-robust
 
 # Force the optional runtime engine (falls back to Stretch when missing)
 NAMBERRY_PITCH_ENGINE=rubberband "$TEST" --pitch-robust
 ```
 
-The pitch modes print `engine=RubberBand` or `engine=Stretch`. CI runs the pitch
-modes a second time with the Stretch fallback forced.
+The pitch modes print `engine=Splice`, `engine=RubberBand` or `engine=Stretch`.
+CI runs the pitch modes a second time with the Stretch fallback forced.
+
+`--pitch-chords` exercises the Low Latency engine with a C major triad and an
+E5 power chord. The engine detects the distinct spectral periods and places each
+splice against the weighted phase error. A perfect fifth has no common period
+inside the delay window, so the test expects the shifted chord to dominate
+overall, at least two notes to dominate, and no note to collapse; use Quality
+mode when every note of a dense chord must be clean.
 
 ---
 

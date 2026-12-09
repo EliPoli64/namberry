@@ -9,10 +9,10 @@ namespace namberry {
 
 /// Shared pitch stage for the digital capo and drop tuner.
 ///
-/// The stage selects between a low-latency and a quality engine mode. Both
-/// modes use the same streaming wrapper and report a fixed latency to the
-/// host; the dry path is delayed to match the wet path and is mono-summed so
-/// it stays dead centre.
+/// The stage selects between a ~10 ms time-domain splice engine and a
+/// higher-quality phase-vocoder engine. Both modes use the same streaming
+/// wrapper and report a fixed latency to the host; the dry path is delayed to
+/// match the wet path and is mono-summed so it stays dead centre.
 class DigitalCapo
 {
 public:
@@ -26,7 +26,7 @@ public:
     void setQualityMode (PitchShifter::QualityMode quality);
     PitchShifter::QualityMode getQualityMode() const noexcept { return quality_; }
 
-    /// Name of the pitch engine in use ("RubberBand" or "Stretch").
+    /// Name of the pitch engine in use ("Splice", "RubberBand" or "Stretch").
     const char* getEngineName() const noexcept { return stretch_.getEngineName(); }
 
     void setSemitones (float semitones);
@@ -41,11 +41,11 @@ public:
     void setBypass (bool bypassed) { bypass_ = bypassed; }
     bool isBypassed() const { return bypass_; }
 
-    /// Latency introduced by the Stretch stage when it is active, in samples.
+    /// Latency introduced by the active pitch engine, in samples.
     int getLatencySamples() const noexcept { return latencySamples_; }
 
     /// Latency currently reported to the host: zero while pitch shifting is
-    /// inactive, full Stretch latency while it is active.
+    /// inactive, the active engine's latency while it is active.
     int getReportedLatencySamples() const noexcept
     {
         return active_ ? latencySamples_ : 0;

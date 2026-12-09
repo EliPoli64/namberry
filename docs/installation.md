@@ -48,7 +48,7 @@ The release archive includes this documentation under `docs/`.
 
 ### Runtime dependency: Rubber Band (optional)
 
-The pitch stage sounds best with the Rubber Band runtime library installed:
+Quality mode sounds best with the Rubber Band runtime library installed:
 
 ```bash
 # Debian / Ubuntu
@@ -61,10 +61,11 @@ sudo dnf install rubberband
 brew install rubberband
 ```
 
-NAMBerry loads the library dynamically at runtime. If it is missing, the plugin
-falls back to the built-in Signalsmith Stretch engine: everything still works,
-but low-note pitch accuracy is lower. You do **not** need Rubber Band to build
-or run the plugin.
+NAMBerry loads the library dynamically at runtime. Low Latency mode always uses
+the built-in splice engine, so it works without Rubber Band. If the library is
+missing, Quality mode falls back to the built-in Signalsmith Stretch engine:
+everything still works, but low-note pitch accuracy is lower. You do **not** need
+Rubber Band to build or run the plugin.
 
 ---
 
@@ -325,9 +326,10 @@ uses an old argument form. Do not remove it unless NeuralAudio is updated.
 
 ### Pitch shifting sounds rough or flat on low notes
 
-Install the Rubber Band runtime library. Without it, the Stretch fallback is
-used: accurate enough for most playing but weaker on the lowest notes and at
-96 kHz. See [Runtime dependency: Rubber Band](#runtime-dependency-rubber-band-optional).
+Try **Quality** mode and install the Rubber Band runtime library. Low Latency
+uses a ~10 ms splice engine that tracks the full guitar range within roughly
+8 cents at low E; Quality is the reference for very low drop tunings and chords.
+See [Runtime dependency: Rubber Band](#runtime-dependency-rubber-band-optional).
 
 ### Headless UI snapshot fails to open a display
 

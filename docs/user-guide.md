@@ -142,7 +142,9 @@ The shared **PITCH** pedal handles both capo and drop tuning.
 | **Quality** | Low Latency or Quality engine mode |
 | **Footswitch** | Bypass |
 
-The engine is a real-time Rubber Band engine when `librubberband` is available at
+**Low Latency** uses a self-contained ~10 ms time-domain splice engine, so it
+works without Rubber Band and stays responsive for live playing. **Quality**
+uses a real-time Rubber Band engine when `librubberband` is available at
 runtime, with a self-contained Signalsmith Stretch fallback. Both accept
 arbitrary host block sizes and sample rates through a fixed-size streaming
 layer, so block-size changes cannot reallocate or corrupt the shifter state.
@@ -154,22 +156,26 @@ dry path is always mono-centred.
 
 **Quality modes**
 
-- **Low Latency** keeps the response tight.
-- **Quality** uses a longer analysis window for more stable low notes and
-  chords.
+- **Low Latency** uses the ~10 ms splice engine: it tracks the note period and
+  places splices on whole-period boundaries. It is accurate to roughly 8 cents
+  at guitar low E and about 0.02 cents at 220 Hz in the offline tests.
+- **Quality** uses a longer phase-vocoder engine for more stable low notes and
+  chords, at a much higher latency.
 
 **Tone Match** auto-corrects the formant envelope to match the original guitar,
 so detuning down does not turn the instrument dark. At 100 % the source formants
-are held in place; at 0 % they shift naturally with the pitch. It blends
-continuously on both engines.
+are held in place; at 0 % they shift naturally with the pitch. It applies to the
+Quality engine only; the Low Latency splice engine is a time-domain resampler.
 
 **Accuracy**
 
-Rubber Band is studio-grade (well under 1 cent in the tests). The Stretch
-fallback is roughly ±13 cents across the guitar range, up to ±23 cents at 96 kHz
-in Low Latency mode. Very low output notes drift more: dropping low E by 12
-semitones lands near 41 Hz, where a 50 ms window only resolves ~19 Hz, so the
-fallback can drift by up to ~±30 cents. Install Rubber Band for the best result.
+Quality mode with Rubber Band is studio-grade (well under 1 cent in the tests).
+The Stretch fallback is roughly ±13 cents across the guitar range. Low Latency
+tracks the full guitar range within about 8 cents at low E, with the tightest
+accuracy on the higher strings. It detects the separate partials of a chord and
+keeps a triad's shifted notes dominant; a perfect fifth (such as a power chord)
+cannot be phase-aligned by a single splice, so one partial can remain. Use
+Quality when every note of a dense chord must be clean.
 
 ---
 
@@ -583,12 +589,14 @@ the path remains in the settings for when it returns.
 
 - **Pitch latency is reported only while pitch shifting is active.** Bypassed,
   0-semitone or 0 % mix states report 0 ms and pass the dry signal immediately;
-  the host latency changes when the pitch stage is toggled. Quality mode reports
-  a longer measured latency.
+  the host latency changes when the pitch stage is toggled. Low Latency reports
+  about 10 ms; Quality reports a longer measured latency.
+- **Tone Match applies to Quality mode only.** The Low Latency splice engine is
+  a time-domain resampler and has no formant control.
 - The **Standalone app** does not apply host-style plugin delay compensation;
   active pitch latency is audible there. DAWs compensate it.
-- The optional Rubber Band engine affects quality, not correctness. The Stretch
-  fallback is less accurate on low notes and at 96 kHz.
+- The optional Rubber Band engine affects Quality mode, not correctness. The
+  Stretch fallback is less accurate on low notes and at 96 kHz.
 - The **Impersonator** is an EQ approximation, not a pickup/phase model.
 - The **Acoustic Sim** is a filter bank plus envelope, not a body model.
 - NAM model latency is not separately reported; only pitch-stage latency is.

@@ -215,14 +215,19 @@ int runPitchTest()
         }
 
         const bool inactiveAgain = latencyCapo.getReportedLatencySamples() == 0;
+        const bool lowLatencyIsFast =
+            latencyCapo.getLatencySamples() > 0
+            && latencyCapo.getLatencySamples() <= static_cast<int> (0.012 * sampleRate);
         const bool latencyPassed = startsInactive && immediateDry
-                                && activeReportsLatency && inactiveAgain;
+                                && activeReportsLatency && inactiveAgain
+                                && lowLatencyIsFast;
         allPassed = allPassed && latencyPassed;
 
         std::cout << "Pitch latency switching: inactive=" << startsInactive
                   << " immediate-dry=" << immediateDry
                   << " active=" << activeReportsLatency
                   << " inactive-again=" << inactiveAgain
+                  << " fast-latency=" << lowLatencyIsFast
                   << " " << (latencyPassed ? "PASS" : "FAIL") << "\n";
     }
 
@@ -317,7 +322,7 @@ int runPitchTest()
         const bool passed = std::abs (cents) < 30.0f && harmonicOk;
         allPassed = allPassed && passed;
 
-        std::cout << "Stretch " << testCase.name
+        std::cout << "Pitch " << testCase.name
                   << ": expected " << expected
                   << " Hz, zero-cross " << zeroCrossing
                   << " Hz, autocorr " << measured
@@ -505,6 +510,126 @@ int runPitchBlockSizeTest()
                   << " " << (passed ? "PASS" : "FAIL") << "\n";
     }
 
+    return allPassed ? 0 : 2;
+}
+
+int runPitchChordTest()
+{
+    constexpr double sampleRate = 48000.0;
+    constexpr int blockSize = 512;
+
+    struct Chord
+    {
+        const char* name;
+        std::array<float, 3> notes;
+        int semitones;
+    };
+
+    const Chord chords[] = {
+        { "C major +5", { 130.81f, 164.81f, 196.00f }, 5 },
+        { "E5 -5",      { 82.41f, 123.47f, 164.81f }, -5 }
+    };
+
+    bool allPassed = true;
+
+    for (const auto& chord : chords)
+    {
+        namberry::DigitalCapo capo;
+        juce::dsp::ProcessSpec spec;
+        spec.sampleRate = sampleRate;
+        spec.maximumBlockSize = blockSize;
+        spec.numChannels = 2;
+        capo.prepare (spec);
+        capo.setSemitones (static_cast<float> (chord.semitones));
+        capo.setMix (1.0f);
+        capo.setBypass (false);
+
+        const double ratio = std::pow (2.0, chord.semitones / 12.0);
+        juce::AudioBuffer<float> buffer (2, blockSize);
+        juce::MidiBuffer midi;
+        std::vector<float> captured;
+        captured.reserve (48000);
+        std::array<double, 3> phases { 0.0, 0.0, 0.0 };
+
+        long long produced = 0;
+        const long long captureStart =
+            static_cast<long long> (0.5 * sampleRate) + capo.getLatencySamples();
+        const int totalBlocks = static_cast<int> (3.0 * sampleRate / blockSize);
+
+        for (int block = 0; block < totalBlocks; ++block)
+        {
+            for (int i = 0; i < blockSize; ++i)
+            {
+                double summed = 0.0;
+
+                for (size_t n = 0; n < chord.notes.size(); ++n)
+                {
+                    const double p = phases[n];
+                    summed += std::sin (p) + 0.5 * std::sin (2.0 * p)
+                            + 0.25 * std::sin (3.0 * p);
+                    phases[n] += 2.0 * juce::MathConstants<double>::pi
+                               * chord.notes[n] / sampleRate;
+                }
+
+                const float value = 0.06f * static_cast<float> (summed);
+                buffer.setSample (0, i, value);
+                buffer.setSample (1, i, value);
+                ++produced;
+            }
+
+            capo.processBlock (buffer, midi);
+
+            if (produced >= captureStart && captured.size() < 48000)
+            {
+                for (int i = 0; i < blockSize && captured.size() < 48000; ++i)
+                    captured.push_back (buffer.getSample (0, i));
+            }
+        }
+
+        double totalShifted = 0.0;
+        double totalOriginal = 0.0;
+        int dominantNotes = 0;
+        double weakestRatio = 1.0e9;
+
+        for (size_t n = 0; n < chord.notes.size(); ++n)
+        {
+            const double originalHz = chord.notes[n];
+            const double shiftedHz = originalHz * ratio;
+            const float shifted = goertzelMagnitude (captured, shiftedHz, sampleRate);
+            const float original = goertzelMagnitude (captured, originalHz, sampleRate);
+            const double noteRatio = original > 0.0f ? shifted / original : 0.0;
+
+            totalShifted += shifted;
+            totalOriginal += original;
+            weakestRatio = juce::jmin (weakestRatio, noteRatio);
+
+            if (noteRatio > 1.2)
+                ++dominantNotes;
+
+            std::cout << "  chord note " << originalHz << " -> " << shiftedHz
+                      << " shifted=" << shifted << " original=" << original
+                      << " ratio=" << noteRatio << "\n";
+        }
+
+        // A single splice cannot align every note of a chord: a perfect fifth
+        // has no common period inside the delay window. Require the shifted
+        // chord to dominate overall, at least two notes to dominate, and no
+        // note to collapse completely.
+        const bool chordPassed = dominantNotes >= 2
+                              && weakestRatio > 0.5
+                              && totalShifted > totalOriginal * 1.1;
+        allPassed = allPassed && chordPassed;
+
+        std::cout << "chord " << chord.name
+                  << " shifted/original=" << (totalOriginal > 0.0
+                                                  ? totalShifted / totalOriginal
+                                                  : 0.0)
+                  << " dominant=" << dominantNotes << "/" << chord.notes.size()
+                  << " weakest=" << weakestRatio
+                  << " " << (chordPassed ? "PASS" : "FAIL") << "\n";
+    }
+
+    std::cout << (allPassed ? "PASS" : "FAIL") << "\n";
     return allPassed ? 0 : 2;
 }
 
@@ -3517,6 +3642,7 @@ int runToneMatchTest()
         spec.maximumBlockSize = blockSize;
         spec.numChannels = 2;
         capo.prepare (spec);
+        capo.setQualityMode (namberry::PitchShifter::QualityMode::quality);
         capo.setSemitones (shift);
         capo.setTone (tone);
         capo.setMix (1.0f);
@@ -5365,6 +5491,9 @@ int main (int argc, char** argv)
 
     if (argc > 1 && juce::String (argv[1]) == "--pitch-robust")
         return runPitchRobustnessTest();
+
+    if (argc > 1 && juce::String (argv[1]) == "--pitch-chords")
+        return runPitchChordTest();
 
     if (argc > 1 && juce::String (argv[1]) == "--dirs")
     {

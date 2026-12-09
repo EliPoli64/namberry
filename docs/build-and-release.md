@@ -73,7 +73,7 @@ Runs on `ubuntu-latest` with a 60-minute timeout:
 5. `cmake -B build -DCMAKE_BUILD_TYPE=Release`.
 6. Build Standalone, VST3, offline test and UI snapshot.
 7. Run the smoke test and deterministic offline modes.
-8. Rerun pitch modes with `NAMBERRY_PITCH_ENGINE=stretch`.
+8. Rerun pitch modes with `NAMBERRY_PITCH_ENGINE=stretch` (Quality fallback).
 9. Fail if any `src/*.svg` contains `<text>`.
 10. Run the UI snapshot under `xvfb-run -a -s "-screen 0 1280x800x24"`.
 11. Upload UI snapshots and the Linux release assets (`release-assets-Linux`).
@@ -86,7 +86,7 @@ Matrix over `windows-latest` and `macos-latest`, `fail-fast: false`, with a
 - checkout, cache JUCE, clone the same dependencies,
 - configure and build Standalone, VST3 and the offline test; the macOS build is
   a Universal Binary 2 (`CMAKE_OSX_ARCHITECTURES=arm64;x86_64`),
-- run the same offline mode list and the Stretch pitch pass,
+- run the same offline mode list and the Stretch Quality pitch pass,
 - macOS only: ad-hoc sign the `.app` and `.vst3` bundles with
   `codesign --sign -` and verify the app signature,
 - package `NAMberry-windows-standalone.zip` / `NAMberry-windows-vst3.zip` or

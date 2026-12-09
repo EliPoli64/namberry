@@ -199,6 +199,9 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
             "postEqBand" + index + "Type",
             "Post EQ Band " + displayNumber + " Type",
             postEqTypes, PostAmpEQ::bandTypeToInt (defaults.type)));
+        params.push_back(std::make_unique<juce::AudioParameterBool>(
+            "postEqBand" + index + "On",
+            "Post EQ Band " + displayNumber + " On", true));
     }
 
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
@@ -578,7 +581,8 @@ constexpr int kPhase90StateVersion = 17;
 constexpr int kFeedbackerStateVersion = 18;
 constexpr int kReverbToneStateVersion = 19;
 constexpr int kFeedbackerResponseStateVersion = 20;
-constexpr int kFxStateVersion = kFeedbackerResponseStateVersion;
+constexpr int kPostEqBandEnableStateVersion = 21;
+constexpr int kFxStateVersion = kPostEqBandEnableStateVersion;
 
 juce::ValueTree findParameterState (const juce::ValueTree& state, const juce::String& id)
 {
@@ -826,6 +830,17 @@ void migrateFeedbackerResponseState (juce::ValueTree& state)
     state.setProperty ("fxVersion", kFeedbackerResponseStateVersion, nullptr);
 }
 
+void migratePostEqBandEnableState (juce::ValueTree& state)
+{
+    // Version 21 gives each Post EQ band an explicit on/off switch. Older
+    // projects start with every band on, so a band at 0 dB behaves exactly as
+    // before.
+    for (int band = 0; band < PostAmpEQ::kNumBands; ++band)
+        addParameterIfMissing (state, "postEqBand" + juce::String (band) + "On", 1.0f);
+
+    state.setProperty ("fxVersion", kPostEqBandEnableStateVersion, nullptr);
+}
+
 void migrateFxCamelCaseState (juce::ValueTree& state)
 {
     // The original post-FX parameters stored mix/depth in 0..1. The revamped
@@ -1069,6 +1084,8 @@ NAMBerryProcessor::NAMBerryProcessor()
             "postEqBand" + index + "Q");
         postEqParams_.type[slot] = apvts_.getRawParameterValue (
             "postEqBand" + index + "Type");
+        postEqParams_.on[slot] = apvts_.getRawParameterValue (
+            "postEqBand" + index + "On");
     }
 
     postEqParams_.highPassFrequency = apvts_.getRawParameterValue ("postEqHpfFreq");
@@ -1509,13 +1526,16 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             auto* gain = postEqParams_.gain[slot];
             auto* q = postEqParams_.q[slot];
             auto* type = postEqParams_.type[slot];
+            auto* on = postEqParams_.on[slot];
 
-            if (frequency == nullptr || gain == nullptr || q == nullptr || type == nullptr)
+            if (frequency == nullptr || gain == nullptr || q == nullptr
+                || type == nullptr || on == nullptr)
                 continue;
 
             postAmpEQ_->setBandParameters (
                 band, frequency->load(), gain->load(), q->load(),
-                PostAmpEQ::bandTypeFromInt (static_cast<int> (type->load())));
+                PostAmpEQ::bandTypeFromInt (static_cast<int> (type->load())),
+                on->load() > 0.5f);
         }
 
         if (postEqParams_.highPassFrequency != nullptr && postEqParams_.highPassQ != nullptr)
@@ -1807,6 +1827,9 @@ void NAMBerryProcessor::setStateInformation (const void* data, int sizeInBytes)
 
             if (version < kFeedbackerResponseStateVersion)
                 migrateFeedbackerResponseState (state);
+
+            if (version < kPostEqBandEnableStateVersion)
+                migratePostEqBandEnableState (state);
 
             apvts_.replaceState (state);
 

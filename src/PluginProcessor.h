@@ -169,6 +169,7 @@ private:
         std::array<std::atomic<float>*, PostAmpEQ::kNumBands> gain {};
         std::array<std::atomic<float>*, PostAmpEQ::kNumBands> q {};
         std::array<std::atomic<float>*, PostAmpEQ::kNumBands> type {};
+        std::array<std::atomic<float>*, PostAmpEQ::kNumBands> on {};
         std::atomic<float>* highPassFrequency = nullptr;
         std::atomic<float>* highPassQ = nullptr;
         std::atomic<float>* lowPassFrequency = nullptr;
