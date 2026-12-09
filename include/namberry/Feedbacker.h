@@ -48,6 +48,11 @@ public:
     void setDuck (float gain);
     void setHoldMs (float ms);
     void setBloomMs (float ms);
+
+    /// Macro speed control for the automatic path. 50 % keeps the historical
+    /// timing, higher values shorten the engage delay, bloom and wet fade, and
+    /// lower values stretch them into a slow swell.
+    void setResponsePercent (float percent);
     void setDrive (float drive);
     void setToneHz (float hz);
     void setMixPercent (float percent);
@@ -61,7 +66,9 @@ public:
 
 private:
     void updateCoefficients();
+    void updateResponseCoefficients();
     void updateBloomCoefficient();
+    void updateHoldSamples();
     void updateToneCoefficient();
     void updateThresholds();
     void resetPitchTracking();
@@ -99,6 +106,8 @@ private:
     float duck_ = 0.35f;
     float holdMs_ = 120.0f;
     float bloomMs_ = 900.0f;
+    float response_ = 0.5f;
+    float responseFactor_ = 1.0f;
     float drive_ = 4.0f;
     float toneHz_ = 3000.0f;
     float mix_ = 0.6f;

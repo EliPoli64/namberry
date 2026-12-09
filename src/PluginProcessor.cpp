@@ -418,8 +418,12 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
         juce::AudioParameterFloatAttributes().withLabel ("ms")));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         "feedbackerBloom", "Feedbacker Bloom",
-        juce::NormalisableRange<float>(50.0f, 3000.0f, 1.0f), 900.0f,
+        juce::NormalisableRange<float>(0.0f, 3000.0f, 1.0f), 900.0f,
         juce::AudioParameterFloatAttributes().withLabel ("ms")));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "feedbackerResponse", "Feedbacker Response",
+        juce::NormalisableRange<float>(0.0f, 100.0f, 1.0f), 50.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("%")));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         "feedbackerDrive", "Feedbacker Drive",
         juce::NormalisableRange<float>(1.0f, 12.0f, 0.1f), 4.0f));
@@ -573,7 +577,8 @@ constexpr int kTabBypassStateVersion = 16;
 constexpr int kPhase90StateVersion = 17;
 constexpr int kFeedbackerStateVersion = 18;
 constexpr int kReverbToneStateVersion = 19;
-constexpr int kFxStateVersion = kReverbToneStateVersion;
+constexpr int kFeedbackerResponseStateVersion = 20;
+constexpr int kFxStateVersion = kFeedbackerResponseStateVersion;
 
 juce::ValueTree findParameterState (const juce::ValueTree& state, const juce::String& id)
 {
@@ -811,6 +816,14 @@ void migrateReverbToneState (juce::ValueTree& state)
     // with the neutral setting, which is a bit-transparent wet path.
     addParameterIfMissing (state, "reverbTone", 0.0f);
     state.setProperty ("fxVersion", kReverbToneStateVersion, nullptr);
+}
+
+void migrateFeedbackerResponseState (juce::ValueTree& state)
+{
+    // Version 20 adds the feedbacker Response macro. The 50 % default keeps the
+    // engage, bloom and wet-fade timings of earlier sessions.
+    addParameterIfMissing (state, "feedbackerResponse", 50.0f);
+    state.setProperty ("fxVersion", kFeedbackerResponseStateVersion, nullptr);
 }
 
 void migrateFxCamelCaseState (juce::ValueTree& state)
@@ -1140,6 +1153,7 @@ NAMBerryProcessor::NAMBerryProcessor()
     wahParams_.feedbackerDuck = cacheFx ("feedbackerDuck");
     wahParams_.feedbackerHold = cacheFx ("feedbackerHold");
     wahParams_.feedbackerBloom = cacheFx ("feedbackerBloom");
+    wahParams_.feedbackerResponse = cacheFx ("feedbackerResponse");
     wahParams_.feedbackerDrive = cacheFx ("feedbackerDrive");
     wahParams_.feedbackerTone = cacheFx ("feedbackerTone");
     wahParams_.feedbackerMix = cacheFx ("feedbackerMix");
@@ -1384,6 +1398,7 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         feedbacker_->setDuck (value (wahParams_.feedbackerDuck));
         feedbacker_->setHoldMs (value (wahParams_.feedbackerHold));
         feedbacker_->setBloomMs (value (wahParams_.feedbackerBloom));
+        feedbacker_->setResponsePercent (value (wahParams_.feedbackerResponse));
         feedbacker_->setDrive (value (wahParams_.feedbackerDrive));
         feedbacker_->setToneHz (value (wahParams_.feedbackerTone));
         feedbacker_->setMixPercent (value (wahParams_.feedbackerMix));
@@ -1789,6 +1804,9 @@ void NAMBerryProcessor::setStateInformation (const void* data, int sizeInBytes)
 
             if (version < kReverbToneStateVersion)
                 migrateReverbToneState (state);
+
+            if (version < kFeedbackerResponseStateVersion)
+                migrateFeedbackerResponseState (state);
 
             apvts_.replaceState (state);
 

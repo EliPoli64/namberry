@@ -213,7 +213,8 @@ Automatic sustain when you stop playing, plus a momentary instant-hold override.
 | `feedbackerSustain` | float | 1.0…1.5 | 1.15 |
 | `feedbackerDuck` | float | 0…1 | 0.35 |
 | `feedbackerHold` | float | 0…500 ms | 120 |
-| `feedbackerBloom` | float | 50…3000 ms | 900 |
+| `feedbackerBloom` | float | 0…3000 ms | 900 |
+| `feedbackerResponse` | float | 0…100 % | 50 |
 | `feedbackerDrive` | float | 1…12 | 4 |
 | `feedbackerTone` | float | 500…10000 Hz | 3000 |
 | `feedbackerMix` | float | 0…100 % | 60 |
@@ -230,9 +231,17 @@ the circuit and opens instantly to `feedbackerSustain`, even if you keep
 playing. Releasing a latched HOLD stops the sustain.
 `feedbackerSustain` is the engaged loop gain (>1 self-sustains).
 `feedbackerDuck` is the resting loop gain while the pedal is auto-bypassed.
+`feedbackerBloom` is the loop-gain rise time. At 0 ms the gain jumps straight
+to the target with no ramp; higher values ease it in.
 `feedbackerSensitivity` raises or lowers the envelope thresholds used by
 automatic engage, the HOLD start gate and the pitch tracker. It does not scale
 the already-latched hold bloom.
+`feedbackerResponse` is a macro speed control for the automatic path. It scales
+the detector hold, the loop-gain bloom and the automatic wet fade together:
+50 % leaves the historical timing unchanged, higher values make the pedal snap
+on almost instantly, and lower values stretch the engage into a slow swell. The
+`feedbackerHold` and `feedbackerBloom` values remain the base times that
+`feedbackerResponse` scales.
 
 ## Phaser
 

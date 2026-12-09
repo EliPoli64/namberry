@@ -7,6 +7,11 @@ namespace namberry {
 
 namespace {
 float clamp01 (float value) { return juce::jlimit (0.0f, 1.0f, value); }
+
+float msToCoefficient (float ms, float sampleRate)
+{
+    return 1.0f - std::exp (-1.0f / (0.001f * juce::jmax (0.1f, ms) * sampleRate));
+}
 }
 
 void Feedbacker::prepare (const juce::dsp::ProcessSpec& spec)
@@ -69,34 +74,56 @@ void Feedbacker::updateCoefficients()
 {
     const float sr = (float) sampleRate_;
 
-    auto timeCoef = [] (float ms, float sampleRate)
-    {
-        return 1.0f - std::exp (-1.0f / (0.001f * juce::jmax (0.1f, ms) * sampleRate));
-    };
+    envAttackCoef_ = msToCoefficient (1.0f, sr);
+    envReleaseCoef_ = msToCoefficient (60.0f, sr);
+    duckCoef_ = msToCoefficient (15.0f, sr);
+    delaySmoothCoef_ = msToCoefficient (20.0f, sr);
+    wetGateCoefClose_ = msToCoefficient (5.0f, sr);
+    wetGateCoefHoldOpen_ = msToCoefficient (8.0f, sr);
+    holdGateCoefOpen_ = msToCoefficient (8.0f, sr);
+    holdGateCoefClose_ = msToCoefficient (5.0f, sr);
+    autoGateCoef_ = msToCoefficient (15.0f, sr);
 
-    envAttackCoef_ = timeCoef (1.0f, sr);
-    envReleaseCoef_ = timeCoef (60.0f, sr);
-    duckCoef_ = timeCoef (15.0f, sr);
-    delaySmoothCoef_ = timeCoef (20.0f, sr);
-    wetGateCoefClose_ = timeCoef (5.0f, sr);
-    wetGateCoefOpen_ = timeCoef (100.0f, sr);
-    wetGateCoefHoldOpen_ = timeCoef (8.0f, sr);
-    holdGateCoefOpen_ = timeCoef (8.0f, sr);
-    holdGateCoefClose_ = timeCoef (5.0f, sr);
-    autoGateCoef_ = timeCoef (15.0f, sr);
-
-    updateBloomCoefficient();
+    updateResponseCoefficients();
     updateToneCoefficient();
     updateThresholds();
+}
 
-    holdSamples_ = juce::jmax (0, (int) (0.001f * holdMs_ * sr));
-    holdCounter_ = juce::jmin (holdCounter_, holdSamples_);
+void Feedbacker::updateResponseCoefficients()
+{
+    // Response is a macro speed control. At 50 % the multiplier is exactly 1.0,
+    // so existing sessions keep the historical engage, bloom and fade timings.
+    // The top of the range snaps the loop on in a few milliseconds; the bottom
+    // stretches the same stages into a slow swell.
+    responseFactor_ = response_ >= 0.5f
+        ? juce::jmap (response_, 0.5f, 1.0f, 1.0f, 0.05f)
+        : juce::jmap (response_, 0.0f, 0.5f, 3.0f, 1.0f);
+
+    const float sr = (float) sampleRate_;
+
+    // Automatic engage eases the wet path in over ~100 ms at the default.
+    wetGateCoefOpen_ = msToCoefficient (100.0f * responseFactor_, sr);
+
+    updateBloomCoefficient();
+    updateHoldSamples();
 }
 
 void Feedbacker::updateBloomCoefficient()
 {
-    bloomCoef_ = 1.0f - std::exp (
-        -1.0f / (0.001f * juce::jmax (1.0f, bloomMs_) * (float) sampleRate_));
+    const float effectiveBloomMs = bloomMs_ * responseFactor_;
+
+    // A zero Bloom time is a hard snap to the target loop gain rather than a
+    // shortest-possible ramp.
+    bloomCoef_ = effectiveBloomMs <= 0.0f
+        ? 1.0f
+        : msToCoefficient (effectiveBloomMs, (float) sampleRate_);
+}
+
+void Feedbacker::updateHoldSamples()
+{
+    holdSamples_ = juce::jmax (
+        0, (int) (0.001f * holdMs_ * responseFactor_ * (float) sampleRate_));
+    holdCounter_ = juce::jmin (holdCounter_, holdSamples_);
 }
 
 void Feedbacker::updateToneCoefficient()
@@ -134,14 +161,19 @@ void Feedbacker::setDuck (float gain)
 void Feedbacker::setHoldMs (float ms)
 {
     holdMs_ = juce::jlimit (0.0f, 500.0f, ms);
-    holdSamples_ = juce::jmax (0, (int) (0.001f * holdMs_ * (float) sampleRate_));
-    holdCounter_ = juce::jmin (holdCounter_, holdSamples_);
+    updateHoldSamples();
 }
 
 void Feedbacker::setBloomMs (float ms)
 {
-    bloomMs_ = juce::jlimit (20.0f, 5000.0f, ms);
+    bloomMs_ = juce::jlimit (0.0f, 5000.0f, ms);
     updateBloomCoefficient();
+}
+
+void Feedbacker::setResponsePercent (float percent)
+{
+    response_ = clamp01 (percent * 0.01f);
+    updateResponseCoefficients();
 }
 
 void Feedbacker::setDrive (float drive)

@@ -4904,6 +4904,7 @@ void NAMBerryEditor::buildUi()
         feedbacker->addItem (makeControl ("feedbackerDuck", "Duck"));
         feedbacker->addItem (makeControl ("feedbackerHold", "Hold"));
         feedbacker->addItem (makeControl ("feedbackerBloom", "Bloom"));
+        feedbacker->addItem (makeControl ("feedbackerResponse", "Response"));
         feedbacker->addItem (makeControl ("feedbackerDrive", "Drive"));
         feedbacker->addItem (makeControl ("feedbackerTone", "Tone"));
         feedbacker->addItem (makeControl ("feedbackerMix", "Mix"));

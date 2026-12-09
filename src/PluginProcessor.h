@@ -258,6 +258,7 @@ private:
         std::atomic<float>* feedbackerDuck = nullptr;
         std::atomic<float>* feedbackerHold = nullptr;
         std::atomic<float>* feedbackerBloom = nullptr;
+        std::atomic<float>* feedbackerResponse = nullptr;
         std::atomic<float>* feedbackerDrive = nullptr;
         std::atomic<float>* feedbackerTone = nullptr;
         std::atomic<float>* feedbackerMix = nullptr;

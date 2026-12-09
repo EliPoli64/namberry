@@ -307,7 +307,8 @@ want feedback immediately.
 | **Sustain** | Loop gain while engaged (1.0–1.5, default 1.15); above 1 it self-sustains |
 | **Duck** | Resting loop gain while the pedal is auto-bypassed (0–1, default 0.35) |
 | **Hold** | How long playing stays latched after the input drops (0–500 ms, default 120) |
-| **Bloom** | How slowly the loop gain rises (50–3000 ms, default 900) |
+| **Bloom** | How slowly the loop gain rises (0–3000 ms, default 900; 0 is instant) |
+| **Response** | Macro speed for auto-engage: scales Hold, Bloom and the wet fade together (0–100 %, default 50; higher is more immediate) |
 | **Drive** | In-loop saturation drive (1–12, default 4) |
 | **Tone** | In-loop lowpass (500–10000 Hz, default 3000) |
 | **Mix** | Dry/wet blend (0–100 %, default 60) |
@@ -318,7 +319,9 @@ want feedback immediately.
 dry while you play and blooms the last note as soon as the playing detector
 releases. **Sensitivity** and **Hold** set how easily and how long the detector
 stays latched, so quiet playing still engages the sustain if you raise
-Sensitivity.
+Sensitivity. **Response** is the quick macro: turn it up for an almost instant
+engage, or down for a slow swell. **Hold** and **Bloom** remain the base times
+that Response scales.
 
 **HOLD:** pressing it while a note is present latches the circuit and opens it
 instantly, even if you keep playing. It is sensitivity-gated, so holding in

@@ -274,6 +274,14 @@ the sustained note.
   current note is preserved rather than replaced. The wet gate opens over
   ~100 ms for automatic engage and ~8 ms for HOLD, and the wet mix follows the
   loop gain so the sustain eases in.
+- `Response` scales the automatic path as a macro: the detector hold, the
+  loop-gain bloom and the automatic wet-gate fade are all multiplied by the
+  same factor. 50 % is the neutral factor of 1.0 (historical timing), 100 %
+  drops it to 0.05 for an almost instant engage, and 0 % raises it to 3.0 for
+  a slow swell. The momentary HOLD wet gate keeps its fast 8 ms open time, but
+  the shared loop-gain bloom still applies to HOLD.
+- `Bloom` is the loop-gain rise time. At 0 ms the gain snaps straight to the
+  target; the Response multiplier still applies, so 0 ms stays instant.
 - A pitch tracker is fed only while the detector says “playing” and HOLD is not
   active. It latches the last confident pitch and freezes the loop delay while
   held, so the sustain rings at that note. The tracker uses decimated
@@ -285,8 +293,8 @@ the sustained note.
   both channels to keep the sustain centred.
 
 **Controls / defaults:** Sensitivity 50 %, Sustain 1.15, Duck 0.35, Hold 120 ms,
-Bloom 900 ms, Drive 4, Tone 3000 Hz, Mix 60 %, momentary HOLD switch, `BYP`
-(automatic sustain; starts bypassed).
+Bloom 900 ms, Response 50 %, Drive 4, Tone 3000 Hz, Mix 60 %, momentary HOLD
+switch, `BYP` (automatic sustain; starts bypassed).
 
 **Rule:** `BYP` never resets the loop, tracker or HOLD state and never mutes a
 latched HOLD. The public module is independent of the tuner; it tracks the
@@ -295,7 +303,9 @@ signal at its own position, so capo/drop tuning does not desynchronise it.
 **Test:** `--feedbacker` verifies pitch latching/freezing, the held bloom,
 ease-in, release-to-off, bounded output, automatic engage on stop and re-duck on
 restart, `BYP` disabling automatic sustain, HOLD staying audible while
-bypassed, HOLD opening while playing, and HOLD refusing to start in silence.
+bypassed, HOLD opening while playing, HOLD refusing to start in silence, the
+Response macro speeding up automatic engagement, and zero Bloom snapping the
+loop gain on instantly.
 
 ---
 

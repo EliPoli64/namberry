@@ -395,7 +395,9 @@ constexpr int kWahBoostStateVersion = 15;
 constexpr int kTabBypassStateVersion = 16;
 constexpr int kPhase90StateVersion = 17;
 constexpr int kFeedbackerStateVersion = 18;
-constexpr int kFxStateVersion = kFeedbackerStateVersion;
+constexpr int kReverbToneStateVersion = 19;
+constexpr int kFeedbackerResponseStateVersion = 20;
+constexpr int kFxStateVersion = kFeedbackerResponseStateVersion;
 ```
 
 `getStateInformation()` writes `fxVersion`; `setStateInformation()` runs the

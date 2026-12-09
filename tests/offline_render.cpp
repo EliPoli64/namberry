@@ -2458,6 +2458,7 @@ int runFxStateMigrationTest()
                             "feedbackerSensitivity",
                             "feedbackerSustain", "feedbackerDuck",
                             "feedbackerHold", "feedbackerBloom",
+                            "feedbackerResponse",
                             "feedbackerDrive", "feedbackerTone", "feedbackerMix",
                             "envelopePhaseBypass", "boostTabBypass",
                             "irInvert0", "irInvert1", "reverbIrLeftInvert",
@@ -2494,6 +2495,8 @@ int runFxStateMigrationTest()
     const float feedbackerDuck = params.getRawParameterValue ("feedbackerDuck")->load();
     const float feedbackerHold = params.getRawParameterValue ("feedbackerHold")->load();
     const float feedbackerBloom = params.getRawParameterValue ("feedbackerBloom")->load();
+    const float feedbackerResponse =
+        params.getRawParameterValue ("feedbackerResponse")->load();
     const float feedbackerDrive = params.getRawParameterValue ("feedbackerDrive")->load();
     const float feedbackerTone = params.getRawParameterValue ("feedbackerTone")->load();
     const float feedbackerMix = params.getRawParameterValue ("feedbackerMix")->load();
@@ -2545,6 +2548,7 @@ int runFxStateMigrationTest()
                && std::abs (feedbackerDuck - 0.35f) < 0.01f
                && std::abs (feedbackerHold - 120.0f) < 0.01f
                && std::abs (feedbackerBloom - 900.0f) < 0.01f
+               && std::abs (feedbackerResponse - 50.0f) < 0.01f
                && std::abs (feedbackerDrive - 4.0f) < 0.01f
                && std::abs (feedbackerTone - 3000.0f) < 0.01f
                && std::abs (feedbackerMix - 60.0f) < 0.01f
@@ -2554,7 +2558,7 @@ int runFxStateMigrationTest()
                && boostTabBypass < 0.5f
                && irInvert0 < 0.5f
                && reverbIrLeftInvert < 0.5f
-               && fxVersion == 19
+               && fxVersion == 20
                && oldRoomsRemoved
                && phase90LegacyRemoved;
 
@@ -2631,7 +2635,8 @@ int runFxStateMigrationTest()
               << feedbackerHoldNote << "/"
               << feedbackerSensitivity << "/" << feedbackerSustain << "/"
               << feedbackerDuck << "/" << feedbackerHold << "/"
-              << feedbackerBloom << "/" << feedbackerDrive << "/"
+              << feedbackerBloom << "/" << feedbackerResponse << "/"
+              << feedbackerDrive << "/"
               << feedbackerTone << "/" << feedbackerMix
               << " tabBypass=" << envelopePhaseBypass << "/" << boostTabBypass
               << " savedTabBypass=" << savedEnvelopePhaseBypass << "/"
@@ -2971,7 +2976,7 @@ int runReverbIrStateTest()
                      && std::abs (migratedLeftCutoff - 3.0f) < 1.0e-4f
                      && std::abs (migratedRightCutoff - 3.0f) < 1.0e-4f
                      && std::abs (migratedLevel) < 1.0e-4f
-                     && version == 19
+                     && version == 20
                      && legacyRemoved
                      && keptBypass < 0.5f
                      && std::abs (keptLeft - 0.3f) < 1.0e-4f
@@ -3944,6 +3949,75 @@ int runFeedbackerTest()
 
     const bool bypassDisablesAuto = autoOff.getLoopGain() < 0.2f;
 
+    // Response is a macro speed control. At 50 % it reproduces the historical
+    // timing, so a fast setting must reach the sustain in much less time than a
+    // slow one. Measure the loop gain itself so the result does not depend on
+    // the output gate or the shared 60 ms envelope release.
+    auto measureReachMs = [&] (float responsePercent, float bloomMs)
+    {
+        namberry::Feedbacker fx;
+        fx.prepare (spec);
+        fx.setBypass (false);
+        fx.setSensitivityPercent (50.0f);
+        fx.setSustain (1.25f);
+        fx.setDuck (0.05f);
+        fx.setHoldMs (60.0f);
+        fx.setBloomMs (bloomMs);
+        fx.setResponsePercent (responsePercent);
+        fx.setDrive (4.0f);
+        fx.setToneHz (3000.0f);
+        fx.setMixPercent (100.0f);
+        fx.setHoldNote (false);
+
+        juce::AudioBuffer<float> scratch (2, blockSize);
+        double reachPhase = 0.0;
+
+        auto render = [&] (bool tone)
+        {
+            for (int i = 0; i < blockSize; ++i)
+            {
+                const float value = tone
+                    ? 0.4f * static_cast<float> (std::sin (reachPhase))
+                    : 0.0f;
+                reachPhase += 2.0 * juce::MathConstants<double>::pi * 330.0 / sampleRate;
+                scratch.setSample (0, i, value);
+                scratch.setSample (1, i, value);
+            }
+
+            fx.processBlock (scratch);
+        };
+
+        // Latch the tracker and arm the automatic path.
+        for (int block = 0; block < (int) (0.8 * sampleRate / blockSize); ++block)
+            render (true);
+
+        const int maxBlocks = (int) (2.0 * sampleRate / blockSize);
+        double elapsedMs = 0.0;
+
+        for (int block = 0; block < maxBlocks; ++block)
+        {
+            render (false);
+            elapsedMs += 1000.0 * blockSize / sampleRate;
+
+            if (fx.getLoopGain() > 1.1f)
+                return elapsedMs;
+        }
+
+        return elapsedMs;
+    };
+
+    const float fastReach = measureReachMs (100.0f, 120.0f);
+    const float slowReach = measureReachMs (0.0f, 120.0f);
+    const bool responseSpeedsUp = fastReach < 400.0f
+                               && fastReach < slowReach * 0.5f;
+
+    // Zero Bloom is an instant jump: it must engage far sooner than a long
+    // Bloom ramp at the same (neutral) Response setting.
+    const float instantBloom = measureReachMs (50.0f, 0.0f);
+    const float softBloom = measureReachMs (50.0f, 500.0f);
+    const bool bloomInstant = instantBloom < 400.0f
+                           && instantBloom < softBloom * 0.5f;
+
     const bool latched = latchedHz > 300.0f && latchedHz < 360.0f;
     const bool frozen = std::abs (frozenHz - latchedHz) < 1.0f;
     const bool bloomed = lateRms > 1.0e-3f;
@@ -3979,7 +4053,8 @@ int runFeedbackerTest()
                      && easedIn && released && dryWhilePlaying && bypassOk
                      && holdAudibleWhileBypassed && holdSurvivedBypass
                      && holdOpensWhilePlaying && holdGatedBySensitivity
-                     && autoEngagesOnStop && bypassDisablesAuto;
+                     && autoEngagesOnStop && bypassDisablesAuto
+                     && responseSpeedsUp && bloomInstant;
 
     std::cout << "feedbacker latched=" << latchedHz
               << " frozen=" << frozenHz
@@ -3998,6 +4073,8 @@ int runFeedbackerTest()
               << " autoGainPlay/Stop/Restart=" << autoGainWhilePlaying << "/"
               << autoGainAfterStop << "/" << autoGainAfterRestart
               << " autoOffGain=" << autoOff.getLoopGain()
+              << " reachFast/SlowMs=" << fastReach << "/" << slowReach
+              << " bloomZero/SoftMs=" << instantBloom << "/" << softBloom
               << " " << (passed ? "PASS" : "FAIL") << "\n";
 
     return passed ? 0 : 2;
