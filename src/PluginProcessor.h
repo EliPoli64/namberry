@@ -172,8 +172,12 @@ private:
         std::array<std::atomic<float>*, PostAmpEQ::kNumBands> on {};
         std::atomic<float>* highPassFrequency = nullptr;
         std::atomic<float>* highPassQ = nullptr;
+        std::atomic<float>* highPassOn = nullptr;
+        std::atomic<float>* highPassSlope = nullptr;
         std::atomic<float>* lowPassFrequency = nullptr;
         std::atomic<float>* lowPassQ = nullptr;
+        std::atomic<float>* lowPassOn = nullptr;
+        std::atomic<float>* lowPassSlope = nullptr;
     };
 
     CachedPostEqParams postEqParams_;

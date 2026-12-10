@@ -379,13 +379,19 @@ The Post-EQ is a full-width **8-band graphical EQ**.
 - Use the mouse wheel for Q.
 - A label above the graph names the focused band and frequency (or the focused
   HPF/LPF).
-- Double-click a node to disable that band: its gain flattens to 0 dB and the
-  node becomes a hollow outline marked **OFF**. Double-click again to restore
-  the previous gain.
+- Double-click a node to turn that band off or on. The band keeps its
+  frequency, gain and Q, and the node stays at its vertical position. An off band
+  is drawn as a hollow outline marked **OFF** and no longer affects the curve or
+  the audio; double-click again to re-enable it.
+- Double-click an **HPF** or **LPF** handle to turn that filter off or on without
+  moving its cutoff. Filters start disabled and are drawn dimmed when off.
 - Right-click for reset options.
 - A fixed **Boost** and **Q** knob pair on the right retargets to whichever band
   or filter is focused. For HPF/LPF, Q adjusts the filter and Boost is inactive.
-- The **Flat** button zeroes all gains and resets the filters.
+  The focus strip shows a **Slope** selector for HPF/LPF and a **Type** selector
+  for bands.
+- The **Flat** button zeroes all gains, resets the filters and re-enables every
+  band.
 
 Every point has a selectable curve type in the focus strip: **Low Pass** (low
 shelf), **High Pass** (high shelf) or **Band** (peaking bell). All three use the
@@ -393,8 +399,10 @@ Boost knob, so the type changes the shape rather than muting the control. The
 default curves are Low Pass on band 1, Band on bands 2–7 and High Pass on
 band 8.
 
-The Post-EQ also has a 12 dB/octave high-pass and low-pass filter (defaults
-20 Hz and 20 kHz), with draggable cutoff handles and adjustable Q.
+The Post-EQ also has a high-pass and low-pass filter (defaults 20 Hz and
+20 kHz), with draggable cutoff handles. Both start disabled. When enabled, the
+cutoff sits on the handle line and the **Slope** selector chooses 12, 24 or 48
+dB/octave (default 24).
 
 Older presets migrate automatically. Projects from the eight-band era keep their
 curves because each band's saved type defaults to the shape it had before the

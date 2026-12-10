@@ -1736,6 +1736,88 @@ private:
 };
 
 //==============================================================================
+/// Three-way slope switch for the focused HPF/LPF.
+class SlopeSelector : public juce::Component
+{
+public:
+    SlopeSelector()
+    {
+        setName ("PostEqSlopeSelector");
+
+        label_.setText ("SLOPE", juce::dontSendNotification);
+        label_.setJustificationType (juce::Justification::centred);
+        label_.setFont (baumansFont (8.0f));
+        label_.setColour (juce::Label::textColourId, juce::Colour (kTextDim));
+        addAndMakeVisible (label_);
+
+        const char* labels[] = { "12", "24", "48" };
+        const char* tooltips[] = {
+            "12 dB/octave", "24 dB/octave", "48 dB/octave"
+        };
+        const char* ids[] = {
+            "PostEqSlope12", "PostEqSlope24", "PostEqSlope48"
+        };
+
+        for (size_t i = 0; i < buttons_.size(); ++i)
+        {
+            auto& button = buttons_[i];
+            button.setName (ids[i]);
+            button.setButtonText (labels[i]);
+            button.setTooltip (tooltips[i]);
+            button.setClickingTogglesState (true);
+            button.setMouseCursor (juce::MouseCursor::PointingHandCursor);
+            button.setColour (juce::TextButton::buttonColourId, juce::Colour (0xffe8eaf2));
+            button.setColour (juce::TextButton::buttonOnColourId,
+                              juce::Colour (0xffcfd4ee));
+            button.setColour (juce::TextButton::textColourOffId, juce::Colour (kTextDim));
+            button.setColour (juce::TextButton::textColourOnId, juce::Colour (kText));
+            button.onClick = [this, i]
+            {
+                if (onSlopeChanged != nullptr)
+                    onSlopeChanged (static_cast<int> (i));
+            };
+            addAndMakeVisible (button);
+        }
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        label_.setBounds (r.removeFromTop (11));
+        r.removeFromTop (2);
+
+        const int gap = 2;
+        const int width = (r.getWidth() - gap * (static_cast<int> (buttons_.size()) - 1))
+                          / static_cast<int> (buttons_.size());
+
+        for (auto& button : buttons_)
+            button.setBounds (r.removeFromLeft (width));
+    }
+
+    void setSelected (int index)
+    {
+        for (size_t i = 0; i < buttons_.size(); ++i)
+            buttons_[i].setToggleState ((int) i == index, juce::dontSendNotification);
+    }
+
+    void setActive (bool active)
+    {
+        setAlpha (active ? 1.0f : 0.32f);
+
+        for (auto& button : buttons_)
+            button.setEnabled (active);
+    }
+
+    std::function<void (int)> onSlopeChanged;
+
+private:
+    juce::Label label_;
+    std::array<juce::TextButton, 3> buttons_;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SlopeSelector)
+};
+
+//==============================================================================
 /// Full-width graphical editor for the eight-band post-amp EQ.
 class PostEqEditor : public juce::Component,
                      private juce::Timer
@@ -1760,17 +1842,23 @@ public:
             bandGainIds_[(size_t) band] = "postEqBand" + index + "Gain";
             bandQIds_[(size_t) band] = "postEqBand" + index + "Q";
             bandTypeIds_[(size_t) band] = "postEqBand" + index + "Type";
+            bandOnIds_[(size_t) band] = "postEqBand" + index + "On";
 
             bandFreqParams_[(size_t) band] = state_.getParameter (bandFreqIds_[(size_t) band]);
             bandGainParams_[(size_t) band] = state_.getParameter (bandGainIds_[(size_t) band]);
             bandQParams_[(size_t) band] = state_.getParameter (bandQIds_[(size_t) band]);
             bandTypeParams_[(size_t) band] = state_.getParameter (bandTypeIds_[(size_t) band]);
+            bandOnParams_[(size_t) band] = state_.getParameter (bandOnIds_[(size_t) band]);
         }
 
         highPassFreqParam_ = state_.getParameter ("postEqHpfFreq");
         highPassQParam_ = state_.getParameter ("postEqHpfQ");
+        highPassOnParam_ = state_.getParameter ("postEqHpfOn");
+        highPassSlopeParam_ = state_.getParameter ("postEqHpfSlope");
         lowPassFreqParam_ = state_.getParameter ("postEqLpfFreq");
         lowPassQParam_ = state_.getParameter ("postEqLpfQ");
+        lowPassOnParam_ = state_.getParameter ("postEqLpfOn");
+        lowPassSlopeParam_ = state_.getParameter ("postEqLpfSlope");
 
         bypassButton_.setButtonText ("Bypass");
         bypassButton_.setTooltip ("Bypass the post-amp EQ");
@@ -1793,6 +1881,8 @@ public:
         addAndMakeVisible (boostKnob_);
         addAndMakeVisible (qKnob_);
         addAndMakeVisible (typeSelector_);
+        addAndMakeVisible (slopeSelector_);
+        slopeSelector_.setVisible (false);
 
         typeSelector_.onTypeChanged = [this] (int type)
         {
@@ -1804,6 +1894,21 @@ public:
 
             beginGesture (parameter);
             setParameterValue (parameter, static_cast<float> (type));
+            endGesture (parameter);
+            updateCache();
+        };
+
+        slopeSelector_.onSlopeChanged = [this] (int slopeIndex)
+        {
+            if (selectedPass_ == Pass::None)
+                return;
+
+            auto* parameter = selectedPass_ == Pass::HighPass
+                ? highPassSlopeParam_
+                : lowPassSlopeParam_;
+
+            beginGesture (parameter);
+            setParameterValue (parameter, static_cast<float> (slopeIndex));
             endGesture (parameter);
             updateCache();
         };
@@ -1896,7 +2001,9 @@ public:
         auto focusContent = focusArea_.reduced (6, 4);
         focusTitleArea_ = focusContent.removeFromTop (32);
         focusContent.removeFromTop (4);
-        typeSelector_.setBounds (focusContent.removeFromTop (26));
+        const auto selectorArea = focusContent.removeFromTop (26);
+        typeSelector_.setBounds (selectorArea);
+        slopeSelector_.setBounds (selectorArea);
         focusContent.removeFromTop (4);
 
         const int knobHeight = juce::jlimit (60, 110,
@@ -1950,7 +2057,7 @@ public:
 
         g.setColour (juce::Colour (kTextDim).withAlpha (0.82f));
         g.setFont (baumansFont (9.5f));
-        g.drawFittedText ("DRAG: FREQ / GAIN    WHEEL: Q    DOUBLE-CLICK: DISABLE BAND    RIGHT-CLICK: MENU    KNOBS + TYPE: FOCUSED BAND / FILTER",
+        g.drawFittedText ("DRAG: FREQ / GAIN    WHEEL: Q    DOUBLE-CLICK: BAND / FILTER OFF / ON    RIGHT-CLICK: MENU    KNOBS + TYPE / SLOPE: FOCUSED BAND / FILTER",
                           hintArea_, juce::Justification::centredLeft, 1, 0.85f);
     }
 
@@ -2037,6 +2144,18 @@ public:
 
         if (dragTarget_ == DragTarget::HighPass || dragTarget_ == DragTarget::LowPass)
         {
+            const bool highPass = dragTarget_ == DragTarget::HighPass;
+            const bool enabled = highPass ? cachedSettings_.highPassEnabled
+                                          : cachedSettings_.lowPassEnabled;
+
+            if (! enabled)
+            {
+                auto* onParameter = highPass ? highPassOnParam_ : lowPassOnParam_;
+                beginGesture (onParameter);
+                setParameterValue (onParameter, 1.0f);
+                endGesture (onParameter);
+            }
+
             float frequency = xToFrequency (event.position.x);
 
             if (dragTarget_ == DragTarget::HighPass)
@@ -2105,10 +2224,17 @@ public:
 
         if (pass != Pass::None)
         {
-            auto* param = pass == Pass::HighPass ? highPassFreqParam_ : lowPassFreqParam_;
+            auto* param = pass == Pass::HighPass ? highPassOnParam_ : lowPassOnParam_;
+            const bool currentlyEnabled = pass == Pass::HighPass
+                ? cachedSettings_.highPassEnabled
+                : cachedSettings_.lowPassEnabled;
+
             beginGesture (param);
-            setParameterValue (param, pass == Pass::HighPass ? 20.0f : 20000.0f);
+            setParameterValue (param, currentlyEnabled ? 0.0f : 1.0f);
             endGesture (param);
+
+            selectedBand_ = -1;
+            selectedPass_ = pass;
             updateCache();
         }
     }
@@ -2207,10 +2333,17 @@ private:
                 PostAmpEQ::bandTypeFromInt (
                     (int) rawValue (bandTypeIds_[index],
                                     (float) PostAmpEQ::bandTypeToInt (
-                                        settings.bands[index].type)))
+                                        settings.bands[index].type))),
+                rawValue (bandOnIds_[index], 1.0f) > 0.5f
             };
         }
 
+        settings.highPassEnabled = rawValue ("postEqHpfOn", 0.0f) > 0.5f;
+        settings.lowPassEnabled = rawValue ("postEqLpfOn", 0.0f) > 0.5f;
+        const auto hpSlope = (int) rawValue ("postEqHpfSlope", 1.0f);
+        const auto lpSlope = (int) rawValue ("postEqLpfSlope", 1.0f);
+        settings.highPassSlopeDbPerOct = hpSlope == 0 ? 12 : (hpSlope == 1 ? 24 : 48);
+        settings.lowPassSlopeDbPerOct = lpSlope == 0 ? 12 : (lpSlope == 1 ? 24 : 48);
         settings.highPassFrequency = rawValue ("postEqHpfFreq", 20.0f);
         settings.highPassQ = rawValue ("postEqHpfQ", 0.707f);
         settings.lowPassFrequency = rawValue ("postEqLpfFreq", 20000.0f);
@@ -2237,6 +2370,7 @@ private:
         for (size_t i = 0; i < a.bands.size(); ++i)
         {
             if (a.bands[i].type != b.bands[i].type
+                || a.bands[i].enabled != b.bands[i].enabled
                 || ! juce::approximatelyEqual (a.bands[i].frequency, b.bands[i].frequency)
                 || ! juce::approximatelyEqual (a.bands[i].gainDb, b.bands[i].gainDb)
                 || ! juce::approximatelyEqual (a.bands[i].q, b.bands[i].q))
@@ -2246,7 +2380,11 @@ private:
         return juce::approximatelyEqual (a.highPassFrequency, b.highPassFrequency)
             && juce::approximatelyEqual (a.highPassQ, b.highPassQ)
             && juce::approximatelyEqual (a.lowPassFrequency, b.lowPassFrequency)
-            && juce::approximatelyEqual (a.lowPassQ, b.lowPassQ);
+            && juce::approximatelyEqual (a.lowPassQ, b.lowPassQ)
+            && a.highPassEnabled == b.highPassEnabled
+            && a.lowPassEnabled == b.lowPassEnabled
+            && a.highPassSlopeDbPerOct == b.highPassSlopeDbPerOct
+            && a.lowPassSlopeDbPerOct == b.lowPassSlopeDbPerOct;
     }
 
     void updateCache()
@@ -2317,6 +2455,9 @@ private:
         boostKnob_.setActive (hasBand);
         qKnob_.setActive (hasBand || hasPass);
         typeSelector_.setActive (hasBand);
+        typeSelector_.setVisible (hasBand);
+        slopeSelector_.setActive (hasPass);
+        slopeSelector_.setVisible (hasPass);
         boostKnob_.setLabelColour (hasBand ? highlight : juce::Colour (0xff1a1a1a));
         qKnob_.setLabelColour (hasBand || hasPass ? highlight : juce::Colour (0xff1a1a1a));
 
@@ -2337,10 +2478,14 @@ private:
             const auto q = selectedPass_ == Pass::HighPass
                 ? cachedSettings_.highPassQ
                 : cachedSettings_.lowPassQ;
+            const auto slope = selectedPass_ == Pass::HighPass
+                ? cachedSettings_.highPassSlopeDbPerOct
+                : cachedSettings_.lowPassSlopeDbPerOct;
 
             boostKnob_.setValue (0.0f);
             qKnob_.setValue (q);
             qKnob_.setDefaultValue (0.707f);
+            slopeSelector_.setSelected (slope == 12 ? 0 : (slope == 24 ? 1 : 2));
         }
         else
         {
@@ -2788,16 +2933,30 @@ private:
                                      plotArea_.getRight() - 15.0f,
                                      frequencyToX (frequency));
         const auto selected = selectedPass_ == pass;
+        const bool enabled = isHighPass ? cachedSettings_.highPassEnabled
+                                        : cachedSettings_.lowPassEnabled;
 
         g.setColour (juce::Colour (kScreenGlow).withAlpha (
-            cachedBypassed_ ? 0.15f : (selected ? 0.70f : 0.35f)));
+            cachedBypassed_ ? 0.15f
+                            : (enabled ? (selected ? 0.70f : 0.35f) : 0.12f)));
         g.drawVerticalLine ((int) std::round (x), plotArea_.getY(), plotArea_.getBottom());
 
         auto handle = passHandleBounds (pass);
-        g.setColour (selected ? juce::Colour (0xffbfdbfe) : juce::Colour (0xff1e3a5f));
-        g.fillRoundedRectangle (handle, 4.0f);
-        g.setColour (juce::Colour (0xff93c5fd).withAlpha (selected ? 0.95f : 0.55f));
-        g.drawRoundedRectangle (handle, 4.0f, 1.0f);
+
+        if (! enabled)
+        {
+            g.setColour (juce::Colour (kKnobBody));
+            g.fillRoundedRectangle (handle, 4.0f);
+            g.setColour (juce::Colour (0xff93c5fd).withAlpha (selected ? 0.55f : 0.30f));
+            g.drawRoundedRectangle (handle, 4.0f, 1.0f);
+        }
+        else
+        {
+            g.setColour (selected ? juce::Colour (0xffbfdbfe) : juce::Colour (0xff1e3a5f));
+            g.fillRoundedRectangle (handle, 4.0f);
+            g.setColour (juce::Colour (0xff93c5fd).withAlpha (selected ? 0.95f : 0.55f));
+            g.drawRoundedRectangle (handle, 4.0f, 1.0f);
+        }
 
         g.setColour (selected ? juce::Colour (0xff06121f) : juce::Colour (0xffdbeafe));
         g.setFont (baumansFont (8.5f));
@@ -2882,11 +3041,24 @@ private:
 
     juce::String selectionText() const
     {
-        if (selectedPass_ == Pass::HighPass)
-            return "HPF  ·  " + formatFrequency (cachedSettings_.highPassFrequency);
+        if (selectedPass_ == Pass::HighPass || selectedPass_ == Pass::LowPass)
+        {
+            const bool highPass = selectedPass_ == Pass::HighPass;
+            const auto frequency = highPass ? cachedSettings_.highPassFrequency
+                                            : cachedSettings_.lowPassFrequency;
+            const auto slope = highPass ? cachedSettings_.highPassSlopeDbPerOct
+                                        : cachedSettings_.lowPassSlopeDbPerOct;
+            const bool enabled = highPass ? cachedSettings_.highPassEnabled
+                                          : cachedSettings_.lowPassEnabled;
+            auto text = juce::String (highPass ? "HPF" : "LPF")
+                      + "  ·  " + formatFrequency (frequency)
+                      + "  ·  " + juce::String (slope) + " dB/oct";
 
-        if (selectedPass_ == Pass::LowPass)
-            return "LPF  ·  " + formatFrequency (cachedSettings_.lowPassFrequency);
+            if (! enabled)
+                text << "  ·  OFF";
+
+            return text;
+        }
 
         if (selectedBand_ >= 0)
         {
@@ -2905,42 +3077,22 @@ private:
 
     static bool bandIsDisabled (const PostAmpEQ::BandParams& band)
     {
-        // The DSP has no per-band bypass: a flat gain is exactly an inactive
-        // band, so "disabled" is derived from the gain and survives reloads.
-        return std::abs (band.gainDb) < 0.05f;
+        return ! band.enabled;
     }
 
     void toggleBandEnabled (int band)
     {
         const auto index = (size_t) band;
-        auto* gainParameter = bandGainParams_[index];
+        auto* onParameter = bandOnParams_[index];
 
-        if (gainParameter == nullptr)
+        if (onParameter == nullptr)
             return;
 
-        float target = 0.0f;
+        const bool currentlyEnabled = ! bandIsDisabled (cachedSettings_.bands[index]);
 
-        if (bandIsDisabled (cachedSettings_.bands[index]))
-        {
-            // Re-enable only when a previous non-flat gain is remembered.
-            if (std::abs (previousGains_[index]) < 0.05f)
-            {
-                selectedBand_ = band;
-                selectedPass_ = Pass::None;
-                updateCache();
-                return;
-            }
-
-            target = previousGains_[index];
-        }
-        else
-        {
-            previousGains_[index] = cachedSettings_.bands[index].gainDb;
-        }
-
-        beginGesture (gainParameter);
-        setParameterValue (gainParameter, target);
-        endGesture (gainParameter);
+        beginGesture (onParameter);
+        setParameterValue (onParameter, currentlyEnabled ? 0.0f : 1.0f);
+        endGesture (onParameter);
 
         selectedBand_ = band;
         selectedPass_ = Pass::None;
@@ -2996,11 +3148,14 @@ private:
         beginGesture (bandGainParams_[index]);
         beginGesture (bandQParams_[index]);
         beginGesture (bandTypeParams_[index]);
+        beginGesture (bandOnParams_[index]);
         setParameterValue (bandFreqParams_[index], defaults.bands[index].frequency);
         setParameterValue (bandGainParams_[index], defaults.bands[index].gainDb);
         setParameterValue (bandQParams_[index], defaults.bands[index].q);
         setParameterValue (bandTypeParams_[index],
                            (float) PostAmpEQ::bandTypeToInt (defaults.bands[index].type));
+        setParameterValue (bandOnParams_[index], 1.0f);
+        endGesture (bandOnParams_[index]);
         endGesture (bandTypeParams_[index]);
         endGesture (bandQParams_[index]);
         endGesture (bandGainParams_[index]);
@@ -3012,11 +3167,19 @@ private:
     {
         auto* frequency = pass == Pass::HighPass ? highPassFreqParam_ : lowPassFreqParam_;
         auto* q = pass == Pass::HighPass ? highPassQParam_ : lowPassQParam_;
+        auto* on = pass == Pass::HighPass ? highPassOnParam_ : lowPassOnParam_;
+        auto* slope = pass == Pass::HighPass ? highPassSlopeParam_ : lowPassSlopeParam_;
 
         beginGesture (frequency);
         beginGesture (q);
+        beginGesture (on);
+        beginGesture (slope);
         setParameterValue (frequency, pass == Pass::HighPass ? 20.0f : 20000.0f);
         setParameterValue (q, 0.707f);
+        setParameterValue (slope, 1.0f);
+        setParameterValue (on, 0.0f);
+        endGesture (slope);
+        endGesture (on);
         endGesture (q);
         endGesture (frequency);
         updateCache();
@@ -3034,6 +3197,7 @@ private:
             setParameterValue (bandQParams_[index], defaults.bands[index].q);
             setParameterValue (bandTypeParams_[index],
                                (float) PostAmpEQ::bandTypeToInt (defaults.bands[index].type));
+            setParameterValue (bandOnParams_[index], 1.0f);
         }
 
         setParameterValue (highPassFreqParam_, defaults.highPassFrequency);
@@ -3046,7 +3210,10 @@ private:
     void flatten()
     {
         for (int band = 0; band < numBands; ++band)
+        {
             setParameterValue (bandGainParams_[(size_t) band], 0.0f);
+            setParameterValue (bandOnParams_[(size_t) band], 1.0f);
+        }
 
         setParameterValue (highPassFreqParam_, 20.0f);
         setParameterValue (lowPassFreqParam_, 20000.0f);
@@ -3062,6 +3229,7 @@ private:
     FocusKnob boostKnob_;
     FocusKnob qKnob_;
     BandTypeSelector typeSelector_;
+    SlopeSelector slopeSelector_;
     juce::RangedAudioParameter* boostGestureParam_ = nullptr;
     juce::RangedAudioParameter* qGestureParam_ = nullptr;
 
@@ -3069,16 +3237,22 @@ private:
     std::array<juce::String, PostAmpEQ::kNumBands> bandGainIds_;
     std::array<juce::String, PostAmpEQ::kNumBands> bandQIds_;
     std::array<juce::String, PostAmpEQ::kNumBands> bandTypeIds_;
+    std::array<juce::String, PostAmpEQ::kNumBands> bandOnIds_;
 
     std::array<juce::RangedAudioParameter*, PostAmpEQ::kNumBands> bandFreqParams_ {};
     std::array<juce::RangedAudioParameter*, PostAmpEQ::kNumBands> bandGainParams_ {};
     std::array<juce::RangedAudioParameter*, PostAmpEQ::kNumBands> bandQParams_ {};
     std::array<juce::RangedAudioParameter*, PostAmpEQ::kNumBands> bandTypeParams_ {};
+    std::array<juce::RangedAudioParameter*, PostAmpEQ::kNumBands> bandOnParams_ {};
 
     juce::RangedAudioParameter* highPassFreqParam_ = nullptr;
     juce::RangedAudioParameter* highPassQParam_ = nullptr;
+    juce::RangedAudioParameter* highPassOnParam_ = nullptr;
+    juce::RangedAudioParameter* highPassSlopeParam_ = nullptr;
     juce::RangedAudioParameter* lowPassFreqParam_ = nullptr;
     juce::RangedAudioParameter* lowPassQParam_ = nullptr;
+    juce::RangedAudioParameter* lowPassOnParam_ = nullptr;
+    juce::RangedAudioParameter* lowPassSlopeParam_ = nullptr;
 
     juce::ToggleButton bypassButton_;
     juce::TextButton flatButton_;
@@ -3094,7 +3268,6 @@ private:
     PostAmpEQ::Settings cachedSettings_;
     bool cachedBypassed_ = false;
     int spectrumRevision_ = 0;
-    std::array<float, PostAmpEQ::kNumBands> previousGains_ {};
 
     int selectedBand_ = 0;
     Pass selectedPass_ = Pass::None;

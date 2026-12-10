@@ -137,8 +137,8 @@ The no-argument smoke test uses the dry/effect chain without a NAM model.
 | `--midi` | Learn/bind/apply, 0–127 scaling, bool thresholds, one-to-one remapping, unmap, learn cancel, settings persistence, serialization |
 | `--ir-level` | Unity across Blend (0, 0.25, 0.5, 1) and dry passthrough with no IR |
 | `--ir-state` | Legacy four-slot IR → `irBlend` migration |
-| `--post-eq` | 8-band boost/cut, per-band types, HPF/LPF attenuation, bypass passthrough, shared response |
-| `--post-eq-state` | v5 three-band → eight-band and v6 curve-type migrations |
+| `--post-eq` | 8-band boost/cut, per-band types, disabled-band/pass exclusion, HPF/LPF slopes, bypass passthrough, shared response |
+| `--post-eq-state` | v5 three-band → eight-band, v6 curve-type, v21 band-enable and v22 pass-filter migrations |
 | `--spectrum` | 1 kHz tone lands in the right bin at the expected level and decays |
 | `--dry-center` | Both channels identical when fully dry |
 | `--detector` | Pitch detection across 82.41–440 Hz |
@@ -225,7 +225,7 @@ The run also performs interaction checks:
 - verifies no tab overflows the default viewport,
 - clicks the IR polarity toggle,
 - opens the amp and IR folder popups,
-- exercises the Post EQ drag, wheel-Q, double-click disable/re-enable, the
+- exercises the Post EQ drag, wheel-Q, double-click band and HPF off/on, slope
   focused-band Boost/Q knobs and the curve-type switch,
 - right-clicks the grouped Envelope/Phase and Boost tabs to verify child
   bypasses are preserved.

@@ -390,7 +390,9 @@ boost together without changing their individual bypasses.
 
 **Files:** `src/post_amp_eq.cpp`, `include/namberry/PostAmpEQ.h`
 
-**Bands:** eight, each with frequency, gain, Q and curve type.
+**Bands:** eight, each with frequency, gain, Q, curve type and an enable flag.
+A disabled band keeps its settings but contributes unity gain, so it is removed
+from both the audio path and `getResponseDb()` without losing its gain.
 
 - **Low Pass** = low shelf
 - **High Pass** = high shelf
@@ -402,23 +404,32 @@ boost/cut meaning instead of muting the band.
 **Defaults:** band 0 Low Pass, bands 1–6 Band, band 7 High Pass. Frequency
 20 Hz–20 kHz, gain −24…+24 dB, Q 0.1–10.
 
-**Filters:** 12 dB/octave high-pass (20 Hz–2 kHz) and low-pass (2–20 kHz), each
-with adjustable Q (default 0.707).
+**Filters:** high-pass (20 Hz–2 kHz) and low-pass (2–20 kHz), both disabled by
+default. Each has an independent enable switch, adjustable Q (default 0.707) and
+a 12/24/48 dB/oct slope (default 24). A slope is implemented by cascading one,
+two or four biquad sections; the first section uses the user Q and the remaining
+sections use 0.707. The cutoff sits at the handle line. Disabled filters are
+skipped by both the audio path and `getResponseDb()`.
 
 **Shared response:** the static response helper drives both the audio filters
 and `getResponseDb()`, so the drawn curve matches the sound. Change both
 together.
 
 **UI coupling:** the editor draws the summed response and lets the user drag
-nodes/filter handles. A double-click flattens a band; the node becomes a hollow
-**OFF** outline. The focused-band Boost/Q knobs retarget to the selected band or
-filter.
+nodes/filter handles. A double-click toggles a band off/on; the node keeps its
+vertical position and gain, while an off band is a hollow **OFF** outline and is
+excluded from the curve and audio. The same double-click on an HPF/LPF handle
+toggles that filter without moving it. The focus strip retargets the Boost/Q
+knobs to the selected band or filter and switches between the band type selector
+and the HPF/LPF slope selector.
 
 **Parameter caching:** the processor caches raw pointers at construction and
 reads them in `processBlock()` instead of building ID strings.
 
 **State:** version 5 migrated the old three-band EQ; version 6 added per-band
-types with legacy curve defaults.
+types with legacy curve defaults; version 21 added the per-band enable switch;
+version 22 added the HPF/LPF enable switches and slopes (both filters default
+off, so older sessions are unchanged).
 
 ---
 

@@ -77,9 +77,9 @@ The editor is organized into the following seven tabs, in this exact order:
    - Full-width, full-height graphical 8-band EQ
    - A label above the graph shows the focused band number and its frequency (or the focused HPF/LPF)
    - Draggable nodes for frequency and gain, mouse wheel for Q
-   - Double-clicking a node disables that band by flattening its gain; the node becomes a hollow outline (marked **OFF**) and a second double-click restores the previous gain
+   - Double-clicking a node turns that band off or on. The band keeps its frequency, gain and Q, so the node stays at its vertical position; an off band becomes a hollow outline (marked **OFF**) and is removed from the response curve and audio (state version 21)
    - Focused-band Boost and Q knobs that retarget to the selected band; the Q knob also follows the selected HPF/LPF
-   - Adjustable high-pass and low-pass filters with draggable cutoff handles
+   - Adjustable high-pass and low-pass filters with draggable cutoff handles, disabled by default, with a 12/24/48 dB/oct slope selector
    - Live magnitude spectrum of the post-EQ signal drawn behind the response curve
    - Flat and bypass controls
 7. Post Effects

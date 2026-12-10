@@ -105,12 +105,16 @@ host automation can move the underlying parameter without a mouse event.
 - Eight colour-coded, numbered nodes sit on the curve.
 - Drag horizontally for frequency, vertically for gain.
 - Mouse wheel changes Q.
-- Double-click a node disables that band: gain flattens to 0 dB and the node
-  becomes a hollow outline marked **OFF**. Double-click again to restore the
-  previous gain.
-- A focus strip holds one **Boost** and one **Q** knob plus a three-way
-  **LOW / HIGH / BAND** selector. They always edit the focused band. With an
-  HPF/LPF focused, Q edits the filter and Boost/the type selector are inactive.
+- Double-click a node to turn that band off or on. The band keeps its
+  frequency, gain and Q, so the node stays at its vertical position; an off band
+  is a hollow outline marked **OFF** and is removed from the curve and audio.
+- Double-click an HPF/LPF handle to toggle that filter without moving its
+  cutoff. Filters start disabled; a disabled filter is dimmed but its handle
+  stays at the cutoff line.
+- A focus strip holds one **Boost** and one **Q** knob plus a selector. Bands
+  show a three-way **LOW / HIGH / BAND** type selector; HPF/LPF show a
+  **12 / 24 / 48 dB/oct** slope selector. With an HPF/LPF focused, Q edits the
+  filter and Boost is inactive.
 - HPF and LPF handles are dragged horizontally along the bottom.
 - The top bar names the focused band and frequency, with **Flat** and
   **Bypass** controls on the right.
@@ -126,6 +130,8 @@ Stable component names used by `tests/ui_snapshot.cpp`:
 | `PostEqQSlider` | Focused-band Q knob |
 | `PostEqTypeSelector` | Curve-type strip |
 | `PostEqTypeLow`, `PostEqTypeHigh`, `PostEqTypeBand` | Type buttons |
+| `PostEqSlopeSelector` | HPF/LPF slope strip |
+| `PostEqSlope12`, `PostEqSlope24`, `PostEqSlope48` | Slope buttons |
 
 Do not rename these without updating the snapshot test.
 

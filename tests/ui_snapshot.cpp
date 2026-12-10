@@ -409,7 +409,7 @@ int main (int argc, char** argv)
     }
 
     // Post EQ tab: drag band 1, change its Q with the wheel, then double-click
-    // it back to 0 dB. This exercises the graphical editor without a screen.
+    // it off and on. The node must keep its vertical position and gain.
     tabBar->setCurrentTabIndex (5, false);
     editor.resized();
 
@@ -468,28 +468,121 @@ int main (int argc, char** argv)
         }
 
         doubleClick (*graph, node);
-        const auto resetGain = value ("postEqBand0Gain");
+        const auto disabledGain = value ("postEqBand0Gain");
+        const auto disabledState = value ("postEqBand0On");
 
-        if (std::abs (resetGain) > 0.05f)
+        if (disabledState > 0.5f || std::abs (disabledGain - draggedGain) > 0.15f)
         {
-            std::cerr << "FAIL: post EQ double-click did not disable the band: "
-                      << resetGain << "\n";
+            std::cerr << "FAIL: post EQ double-click did not disable the band "
+                      << "without moving it: on=" << disabledState
+                      << " gain=" << disabledGain << "\n";
             interactionOk = false;
         }
 
-        // A second double-click on the hollow node re-enables the band and
-        // restores its previous gain.
-        const juce::Point<float> disabledNode { xForFrequency (draggedFrequency),
-                                                yForGain (0.0f) };
-        doubleClick (*graph, disabledNode);
+        // The node keeps its vertical position while disabled. A second
+        // double-click re-enables the band without restoring a different gain.
+        doubleClick (*graph, node);
         const auto reEnabledGain = value ("postEqBand0Gain");
+        const auto reEnabledState = value ("postEqBand0On");
 
-        if (std::abs (reEnabledGain - 6.0f) > 0.15f)
+        if (reEnabledState < 0.5f
+            || std::abs (reEnabledGain - draggedGain) > 0.15f)
         {
             std::cerr << "FAIL: post EQ double-click did not re-enable the band: "
-                      << reEnabledGain << "\n";
+                      << "on=" << reEnabledState << " gain=" << reEnabledGain << "\n";
             interactionOk = false;
         }
+
+        // HPF: dragging the handle enables the filter; double-click toggles it
+        // off and on without moving the cutoff.
+        const float passHandleY = plotY + plotHeight - 9.5f;
+        dragLeft (*graph,
+                  { xForFrequency (20.0f), passHandleY },
+                  { xForFrequency (120.0f), passHandleY });
+
+        const auto hpfOnAfterDrag = value ("postEqHpfOn");
+        const auto hpfFrequencyAfterDrag = value ("postEqHpfFreq");
+
+        if (hpfOnAfterDrag < 0.5f
+            || std::abs (hpfFrequencyAfterDrag - 120.0f) > 2.0f)
+        {
+            std::cerr << "FAIL: post EQ HPF drag did not enable/set the filter: on="
+                      << hpfOnAfterDrag << " freq=" << hpfFrequencyAfterDrag << "\n";
+            interactionOk = false;
+        }
+
+        const juce::Point<float> hpfHandle { xForFrequency (120.0f), passHandleY };
+        doubleClick (*graph, hpfHandle);
+
+        if (value ("postEqHpfOn") > 0.5f
+            || std::abs (value ("postEqHpfFreq") - 120.0f) > 2.0f)
+        {
+            std::cerr << "FAIL: post EQ HPF double-click did not disable without moving: on="
+                      << value ("postEqHpfOn") << " freq=" << value ("postEqHpfFreq") << "\n";
+            interactionOk = false;
+        }
+
+        doubleClick (*graph, hpfHandle);
+
+        if (value ("postEqHpfOn") < 0.5f
+            || std::abs (value ("postEqHpfFreq") - 120.0f) > 2.0f)
+        {
+            std::cerr << "FAIL: post EQ HPF double-click did not re-enable: on="
+                      << value ("postEqHpfOn") << " freq=" << value ("postEqHpfFreq") << "\n";
+            interactionOk = false;
+        }
+
+        // The slope switch retargets to the focused pass filter.
+        if (auto* slopeSelector = findChildByName (editor, "PostEqSlopeSelector"))
+        {
+            if (! slopeSelector->isVisible() || slopeSelector->getWidth() < 40
+                || slopeSelector->getHeight() < 20)
+            {
+                std::cerr << "FAIL: post EQ slope selector has no usable bounds\n";
+                interactionOk = false;
+            }
+
+            auto checkSlopeButton = [&] (const char* name, float expected)
+            {
+                auto* button = dynamic_cast<juce::TextButton*> (
+                    findChildByName (editor, name));
+
+                if (button == nullptr)
+                {
+                    std::cerr << "FAIL: post EQ slope button not found: " << name << "\n";
+                    interactionOk = false;
+                    return;
+                }
+
+                if (! button->isVisible() || button->getWidth() < 8)
+                {
+                    std::cerr << "FAIL: post EQ slope button not laid out: " << name << "\n";
+                    interactionOk = false;
+                    return;
+                }
+
+                button->setToggleState (true, juce::sendNotification);
+
+                if (std::abs (value ("postEqHpfSlope") - expected) > 0.01f)
+                {
+                    std::cerr << "FAIL: post EQ slope " << name << " wrote "
+                              << value ("postEqHpfSlope") << "\n";
+                    interactionOk = false;
+                }
+            };
+
+            checkSlopeButton ("PostEqSlope12", 0.0f);
+            checkSlopeButton ("PostEqSlope24", 1.0f);
+            checkSlopeButton ("PostEqSlope48", 2.0f);
+        }
+        else
+        {
+            std::cerr << "FAIL: post EQ slope selector not found\n";
+            interactionOk = false;
+        }
+
+        // Re-focus band 1 after the HPF interaction for the knob checks.
+        dragLeft (*graph, node, node);
 
         // The focus knobs retarget to the selected band. Drive them through
         // their sliders to confirm they write the matching parameters.

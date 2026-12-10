@@ -173,6 +173,7 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
         "postEqBypass", "Post EQ Bypass", false));
 
     const juce::StringArray postEqTypes { "Low Pass", "High Pass", "Band" };
+    const juce::StringArray postEqSlopes { "12 dB/oct", "24 dB/oct", "48 dB/oct" };
     const PostAmpEQ::Settings postEqDefaults;
 
     for (int band = 0; band < PostAmpEQ::kNumBands; ++band)
@@ -211,6 +212,10 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         "postEqHpfQ", "Post EQ HPF Q",
         juce::NormalisableRange<float>(0.1f, 10.0f, 0.01f), 0.707f));
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        "postEqHpfOn", "Post EQ HPF On", false));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        "postEqHpfSlope", "Post EQ HPF Slope", postEqSlopes, 1));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         "postEqLpfFreq", "Post EQ LPF",
         makeFrequencyRange (2000.0f, 20000.0f), 20000.0f,
@@ -218,6 +223,10 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         "postEqLpfQ", "Post EQ LPF Q",
         juce::NormalisableRange<float>(0.1f, 10.0f, 0.01f), 0.707f));
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        "postEqLpfOn", "Post EQ LPF On", false));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        "postEqLpfSlope", "Post EQ LPF Slope", postEqSlopes, 1));
 
     // ---- NAM Amp controls ----
     params.push_back(std::make_unique<juce::AudioParameterBool>(
@@ -582,7 +591,8 @@ constexpr int kFeedbackerStateVersion = 18;
 constexpr int kReverbToneStateVersion = 19;
 constexpr int kFeedbackerResponseStateVersion = 20;
 constexpr int kPostEqBandEnableStateVersion = 21;
-constexpr int kFxStateVersion = kPostEqBandEnableStateVersion;
+constexpr int kPostEqPassFilterStateVersion = 22;
+constexpr int kFxStateVersion = kPostEqPassFilterStateVersion;
 
 juce::ValueTree findParameterState (const juce::ValueTree& state, const juce::String& id)
 {
@@ -841,6 +851,18 @@ void migratePostEqBandEnableState (juce::ValueTree& state)
     state.setProperty ("fxVersion", kPostEqBandEnableStateVersion, nullptr);
 }
 
+void migratePostEqPassFilterState (juce::ValueTree& state)
+{
+    // Version 22 gives the HPF/LPF explicit switches and an adjustable slope.
+    // Both start disabled with the old 20 Hz / 20 kHz defaults, so older
+    // sessions sound unchanged.
+    addParameterIfMissing (state, "postEqHpfOn", 0.0f);
+    addParameterIfMissing (state, "postEqLpfOn", 0.0f);
+    addParameterIfMissing (state, "postEqHpfSlope", 1.0f);
+    addParameterIfMissing (state, "postEqLpfSlope", 1.0f);
+    state.setProperty ("fxVersion", kPostEqPassFilterStateVersion, nullptr);
+}
+
 void migrateFxCamelCaseState (juce::ValueTree& state)
 {
     // The original post-FX parameters stored mix/depth in 0..1. The revamped
@@ -1090,8 +1112,12 @@ NAMBerryProcessor::NAMBerryProcessor()
 
     postEqParams_.highPassFrequency = apvts_.getRawParameterValue ("postEqHpfFreq");
     postEqParams_.highPassQ = apvts_.getRawParameterValue ("postEqHpfQ");
+    postEqParams_.highPassOn = apvts_.getRawParameterValue ("postEqHpfOn");
+    postEqParams_.highPassSlope = apvts_.getRawParameterValue ("postEqHpfSlope");
     postEqParams_.lowPassFrequency = apvts_.getRawParameterValue ("postEqLpfFreq");
     postEqParams_.lowPassQ = apvts_.getRawParameterValue ("postEqLpfQ");
+    postEqParams_.lowPassOn = apvts_.getRawParameterValue ("postEqLpfOn");
+    postEqParams_.lowPassSlope = apvts_.getRawParameterValue ("postEqLpfSlope");
 
     auto cacheFx = [this] (const char* id)
     {
@@ -1538,15 +1564,31 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
                 on->load() > 0.5f);
         }
 
-        if (postEqParams_.highPassFrequency != nullptr && postEqParams_.highPassQ != nullptr)
+        if (postEqParams_.highPassFrequency != nullptr && postEqParams_.highPassQ != nullptr
+            && postEqParams_.highPassOn != nullptr && postEqParams_.highPassSlope != nullptr)
+        {
+            const float slopeChoice = postEqParams_.highPassSlope->load();
+            const int slope = slopeChoice < 0.5f ? 12 : (slopeChoice < 1.5f ? 24 : 48);
+
             postAmpEQ_->setHighPassParameters (
                 postEqParams_.highPassFrequency->load(),
-                postEqParams_.highPassQ->load());
+                postEqParams_.highPassQ->load(),
+                slope,
+                postEqParams_.highPassOn->load() > 0.5f);
+        }
 
-        if (postEqParams_.lowPassFrequency != nullptr && postEqParams_.lowPassQ != nullptr)
+        if (postEqParams_.lowPassFrequency != nullptr && postEqParams_.lowPassQ != nullptr
+            && postEqParams_.lowPassOn != nullptr && postEqParams_.lowPassSlope != nullptr)
+        {
+            const float slopeChoice = postEqParams_.lowPassSlope->load();
+            const int slope = slopeChoice < 0.5f ? 12 : (slopeChoice < 1.5f ? 24 : 48);
+
             postAmpEQ_->setLowPassParameters (
                 postEqParams_.lowPassFrequency->load(),
-                postEqParams_.lowPassQ->load());
+                postEqParams_.lowPassQ->load(),
+                slope,
+                postEqParams_.lowPassOn->load() > 0.5f);
+        }
 
         postAmpEQ_->processBlock(buffer, midiMessages);
     }
@@ -1830,6 +1872,9 @@ void NAMBerryProcessor::setStateInformation (const void* data, int sizeInBytes)
 
             if (version < kPostEqBandEnableStateVersion)
                 migratePostEqBandEnableState (state);
+
+            if (version < kPostEqPassFilterStateVersion)
+                migratePostEqPassFilterState (state);
 
             apvts_.replaceState (state);
 

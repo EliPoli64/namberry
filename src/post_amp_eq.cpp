@@ -28,6 +28,19 @@ bool sameValue (float a, float b)
     return juce::approximatelyEqual (a, b);
 }
 
+int passStageCount (int slopeDbPerOct)
+{
+    return juce::jlimit (1, PostAmpEQ::kMaxPassStages, slopeDbPerOct / 12);
+}
+
+juce::dsp::IIR::Coefficients<float>::Ptr makeFlatCoefficients (double sampleRate)
+{
+    // A peak filter with unity gain has identical numerator and denominator
+    // coefficients, so it is a bit-transparent placeholder for an unused stage.
+    return juce::dsp::IIR::Coefficients<float>::makePeakFilter (
+        sampleRate, 1000.0, 0.707f, 1.0f);
+}
+
 } // namespace
 
 //==============================================================================
@@ -49,6 +62,10 @@ int PostAmpEQ::bandTypeToInt (BandType type)
 //==============================================================================
 PostAmpEQ::PostAmpEQ (const Settings& settings)
     : bands_ (settings.bands),
+      highPassEnabled_ (settings.highPassEnabled),
+      lowPassEnabled_ (settings.lowPassEnabled),
+      highPassSlopeDbPerOct_ (settings.highPassSlopeDbPerOct),
+      lowPassSlopeDbPerOct_ (settings.lowPassSlopeDbPerOct),
       highPassFrequency_ (settings.highPassFrequency),
       highPassQ_ (settings.highPassQ),
       lowPassFrequency_ (settings.lowPassFrequency),
@@ -72,15 +89,22 @@ void PostAmpEQ::prepare (const juce::dsp::ProcessSpec& spec)
             band.push_back (std::make_unique<juce::dsp::IIR::Filter<float>>());
     }
 
-    highPassFilters_.clear();
-    lowPassFilters_.clear();
-    highPassFilters_.reserve (numChannels);
-    lowPassFilters_.reserve (numChannels);
-
-    for (size_t channel = 0; channel < numChannels; ++channel)
+    for (auto& stage : highPassFilters_)
     {
-        highPassFilters_.push_back (std::make_unique<juce::dsp::IIR::Filter<float>>());
-        lowPassFilters_.push_back (std::make_unique<juce::dsp::IIR::Filter<float>>());
+        stage.clear();
+        stage.reserve (numChannels);
+
+        for (size_t channel = 0; channel < numChannels; ++channel)
+            stage.push_back (std::make_unique<juce::dsp::IIR::Filter<float>>());
+    }
+
+    for (auto& stage : lowPassFilters_)
+    {
+        stage.clear();
+        stage.reserve (numChannels);
+
+        for (size_t channel = 0; channel < numChannels; ++channel)
+            stage.push_back (std::make_unique<juce::dsp::IIR::Filter<float>>());
     }
 
     for (int band = 0; band < kNumBands; ++band)
@@ -96,13 +120,15 @@ void PostAmpEQ::reset()
             if (filter != nullptr)
                 filter->reset();
 
-    for (auto& filter : highPassFilters_)
-        if (filter != nullptr)
-            filter->reset();
+    for (auto& stage : highPassFilters_)
+        for (auto& filter : stage)
+            if (filter != nullptr)
+                filter->reset();
 
-    for (auto& filter : lowPassFilters_)
-        if (filter != nullptr)
-            filter->reset();
+    for (auto& stage : lowPassFilters_)
+        for (auto& filter : stage)
+            if (filter != nullptr)
+                filter->reset();
 }
 
 //==============================================================================
@@ -133,30 +159,62 @@ void PostAmpEQ::setBandParameters (int bandIdx, float frequency, float gainDb,
     updateBandCoefficients (bandIdx);
 }
 
-void PostAmpEQ::setHighPassParameters (float frequencyHz, float q)
+void PostAmpEQ::setHighPassParameters (float frequencyHz, float q,
+                                       int slopeDbPerOct, bool enabled)
 {
     const auto frequency = static_cast<float> (clampFrequency (frequencyHz, sampleRate_));
     const auto nextQ = clampQ (q);
+    const int nextSlope = juce::jlimit (12, 48, slopeDbPerOct);
 
-    if (sameValue (frequency, highPassFrequency_) && sameValue (nextQ, highPassQ_))
+    if (sameValue (frequency, highPassFrequency_)
+        && sameValue (nextQ, highPassQ_)
+        && nextSlope == highPassSlopeDbPerOct_
+        && enabled == highPassEnabled_)
         return;
+
+    const bool resetState = enabled != highPassEnabled_
+                         || nextSlope != highPassSlopeDbPerOct_;
 
     highPassFrequency_ = frequency;
     highPassQ_ = nextQ;
+    highPassSlopeDbPerOct_ = nextSlope;
+    highPassEnabled_ = enabled;
     updatePassCoefficients();
+
+    if (resetState)
+        for (auto& stage : highPassFilters_)
+            for (auto& filter : stage)
+                if (filter != nullptr)
+                    filter->reset();
 }
 
-void PostAmpEQ::setLowPassParameters (float frequencyHz, float q)
+void PostAmpEQ::setLowPassParameters (float frequencyHz, float q,
+                                      int slopeDbPerOct, bool enabled)
 {
     const auto frequency = static_cast<float> (clampFrequency (frequencyHz, sampleRate_));
     const auto nextQ = clampQ (q);
+    const int nextSlope = juce::jlimit (12, 48, slopeDbPerOct);
 
-    if (sameValue (frequency, lowPassFrequency_) && sameValue (nextQ, lowPassQ_))
+    if (sameValue (frequency, lowPassFrequency_)
+        && sameValue (nextQ, lowPassQ_)
+        && nextSlope == lowPassSlopeDbPerOct_
+        && enabled == lowPassEnabled_)
         return;
+
+    const bool resetState = enabled != lowPassEnabled_
+                         || nextSlope != lowPassSlopeDbPerOct_;
 
     lowPassFrequency_ = frequency;
     lowPassQ_ = nextQ;
+    lowPassSlopeDbPerOct_ = nextSlope;
+    lowPassEnabled_ = enabled;
     updatePassCoefficients();
+
+    if (resetState)
+        for (auto& stage : lowPassFilters_)
+            for (auto& filter : stage)
+                if (filter != nullptr)
+                    filter->reset();
 }
 
 PostAmpEQ::BandParams PostAmpEQ::getBandParameters (int bandIdx) const
@@ -223,18 +281,35 @@ void PostAmpEQ::updateBandCoefficients (int bandIdx)
 
 void PostAmpEQ::updatePassCoefficients()
 {
-    const auto highPass = makeHighPassCoefficients (
-        highPassFrequency_, highPassQ_, sampleRate_);
-    const auto lowPass = makeLowPassCoefficients (
-        lowPassFrequency_, lowPassQ_, sampleRate_);
+    const int highPassStages = passStageCount (highPassSlopeDbPerOct_);
+    const int lowPassStages = passStageCount (lowPassSlopeDbPerOct_);
 
-    for (auto& filter : highPassFilters_)
-        if (filter != nullptr)
-            filter->coefficients = highPass;
+    for (int stage = 0; stage < kMaxPassStages; ++stage)
+    {
+        const bool highPassActive = stage < highPassStages;
+        const auto highPass = highPassActive
+            ? makeHighPassCoefficients (
+                  highPassFrequency_,
+                  stage == 0 ? highPassQ_ : 0.7071f,
+                  sampleRate_)
+            : makeFlatCoefficients (sampleRate_);
 
-    for (auto& filter : lowPassFilters_)
-        if (filter != nullptr)
-            filter->coefficients = lowPass;
+        for (auto& filter : highPassFilters_[static_cast<size_t> (stage)])
+            if (filter != nullptr)
+                filter->coefficients = highPass;
+
+        const bool lowPassActive = stage < lowPassStages;
+        const auto lowPass = lowPassActive
+            ? makeLowPassCoefficients (
+                  lowPassFrequency_,
+                  stage == 0 ? lowPassQ_ : 0.7071f,
+                  sampleRate_)
+            : makeFlatCoefficients (sampleRate_);
+
+        for (auto& filter : lowPassFilters_[static_cast<size_t> (stage)])
+            if (filter != nullptr)
+                filter->coefficients = lowPass;
+    }
 }
 
 //==============================================================================
@@ -246,18 +321,28 @@ void PostAmpEQ::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     const int numChannels = buffer.getNumChannels();
     const int numSamples = buffer.getNumSamples();
 
-    for (int channel = 0; channel < numChannels; ++channel)
+    if (highPassEnabled_)
     {
-        if (channel >= static_cast<int> (highPassFilters_.size()))
-            continue;
+        const int stages = passStageCount (highPassSlopeDbPerOct_);
 
-        auto* filter = highPassFilters_[static_cast<size_t> (channel)].get();
-        if (filter == nullptr)
-            continue;
+        for (int stage = 0; stage < stages; ++stage)
+        {
+            auto& stageFilters = highPassFilters_[static_cast<size_t> (stage)];
 
-        auto* data = buffer.getWritePointer (channel);
-        for (int sample = 0; sample < numSamples; ++sample)
-            data[sample] = filter->processSample (data[sample]);
+            for (int channel = 0; channel < numChannels; ++channel)
+            {
+                if (channel >= static_cast<int> (stageFilters.size()))
+                    continue;
+
+                auto* filter = stageFilters[static_cast<size_t> (channel)].get();
+                if (filter == nullptr)
+                    continue;
+
+                auto* data = buffer.getWritePointer (channel);
+                for (int sample = 0; sample < numSamples; ++sample)
+                    data[sample] = filter->processSample (data[sample]);
+            }
+        }
     }
 
     for (int band = 0; band < kNumBands; ++band)
@@ -279,18 +364,28 @@ void PostAmpEQ::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
         }
     }
 
-    for (int channel = 0; channel < numChannels; ++channel)
+    if (lowPassEnabled_)
     {
-        if (channel >= static_cast<int> (lowPassFilters_.size()))
-            continue;
+        const int stages = passStageCount (lowPassSlopeDbPerOct_);
 
-        auto* filter = lowPassFilters_[static_cast<size_t> (channel)].get();
-        if (filter == nullptr)
-            continue;
+        for (int stage = 0; stage < stages; ++stage)
+        {
+            auto& stageFilters = lowPassFilters_[static_cast<size_t> (stage)];
 
-        auto* data = buffer.getWritePointer (channel);
-        for (int sample = 0; sample < numSamples; ++sample)
-            data[sample] = filter->processSample (data[sample]);
+            for (int channel = 0; channel < numChannels; ++channel)
+            {
+                if (channel >= static_cast<int> (stageFilters.size()))
+                    continue;
+
+                auto* filter = stageFilters[static_cast<size_t> (channel)].get();
+                if (filter == nullptr)
+                    continue;
+
+                auto* data = buffer.getWritePointer (channel);
+                for (int sample = 0; sample < numSamples; ++sample)
+                    data[sample] = filter->processSample (data[sample]);
+            }
+        }
     }
 }
 
@@ -322,10 +417,27 @@ void PostAmpEQ::getResponseDb (const Settings& settings, double sampleRate,
         accumulate (makeBandCoefficients (
             safeSampleRate, settings.bands[static_cast<size_t> (band)]));
 
-    accumulate (makeHighPassCoefficients (settings.highPassFrequency,
-                                          settings.highPassQ, safeSampleRate));
-    accumulate (makeLowPassCoefficients (settings.lowPassFrequency,
-                                         settings.lowPassQ, safeSampleRate));
+    if (settings.highPassEnabled)
+    {
+        const int stages = passStageCount (settings.highPassSlopeDbPerOct);
+
+        for (int stage = 0; stage < stages; ++stage)
+            accumulate (makeHighPassCoefficients (
+                settings.highPassFrequency,
+                stage == 0 ? settings.highPassQ : 0.7071f,
+                safeSampleRate));
+    }
+
+    if (settings.lowPassEnabled)
+    {
+        const int stages = passStageCount (settings.lowPassSlopeDbPerOct);
+
+        for (int stage = 0; stage < stages; ++stage)
+            accumulate (makeLowPassCoefficients (
+                settings.lowPassFrequency,
+                stage == 0 ? settings.lowPassQ : 0.7071f,
+                safeSampleRate));
+    }
 
     for (int i = 0; i < numFrequencies; ++i)
         outDb[i] = juce::Decibels::gainToDecibels (

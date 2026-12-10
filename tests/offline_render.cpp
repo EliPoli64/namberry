@@ -2683,7 +2683,7 @@ int runFxStateMigrationTest()
                && boostTabBypass < 0.5f
                && irInvert0 < 0.5f
                && reverbIrLeftInvert < 0.5f
-               && fxVersion == 20
+               && fxVersion == 22
                && oldRoomsRemoved
                && phase90LegacyRemoved;
 
@@ -3101,7 +3101,7 @@ int runReverbIrStateTest()
                      && std::abs (migratedLeftCutoff - 3.0f) < 1.0e-4f
                      && std::abs (migratedRightCutoff - 3.0f) < 1.0e-4f
                      && std::abs (migratedLevel) < 1.0e-4f
-                     && version == 20
+                     && version == 22
                      && legacyRemoved
                      && keptBypass < 0.5f
                      && std::abs (keptLeft - 0.3f) < 1.0e-4f
@@ -4616,13 +4616,59 @@ int runPostEqTest()
     const auto cutGain = gainDb (cut1k, flat1k);
     const auto distantGain = gainDb (boosted100, flat100);
 
+    // Disabling a band must leave its gain setting intact while removing it
+    // from both the audio path and the response curve.
+    auto disabledBand = boosted;
+    disabledBand.bands[4].enabled = false;
+    const auto disabled1k = render (1000.0, disabledBand);
+    const auto disabledResponse = namberry::PostAmpEQ::getResponseDb (
+        disabledBand, sampleRate, 1000.0);
+    const bool disabledOk = std::abs (gainDb (disabled1k, flat1k)) < 0.5f
+                         && std::abs (disabledResponse) < 0.5f
+                         && std::abs (disabledBand.bands[4].gainDb - 12.0f) < 0.01f;
+
+    // A disabled pass filter is flat even when its cutoff is set, and the
+    // slope choice must get progressively steeper.
+    auto disabledHighPass = flat;
+    disabledHighPass.highPassFrequency = 500.0f;
+    disabledHighPass.highPassEnabled = false;
+    const auto disabledHighPassResponse = namberry::PostAmpEQ::getResponseDb (
+        disabledHighPass, sampleRate, 100.0);
+    const bool disabledPassOk = std::abs (disabledHighPassResponse) < 0.1f;
+
+    auto highPass12 = flat;
+    highPass12.highPassFrequency = 500.0f;
+    highPass12.highPassEnabled = true;
+    highPass12.highPassSlopeDbPerOct = 12;
+
+    auto highPass24 = highPass12;
+    highPass24.highPassSlopeDbPerOct = 24;
+
+    auto highPass48 = highPass12;
+    highPass48.highPassSlopeDbPerOct = 48;
+
+    const auto slope12 = namberry::PostAmpEQ::getResponseDb (
+        highPass12, sampleRate, 250.0);
+    const auto slope24 = namberry::PostAmpEQ::getResponseDb (
+        highPass24, sampleRate, 250.0);
+    const auto slope48 = namberry::PostAmpEQ::getResponseDb (
+        highPass48, sampleRate, 250.0);
+
+    const bool slopeOk = slope12 < -6.0f
+                      && slope24 < slope12 - 6.0f
+                      && slope48 < slope24 - 6.0f;
+
     auto highPassed = flat;
     highPassed.highPassFrequency = 500.0f;
     highPassed.highPassQ = 0.707f;
+    highPassed.highPassEnabled = true;
+    highPassed.highPassSlopeDbPerOct = 12;
 
     auto lowPassed = flat;
     lowPassed.lowPassFrequency = 2000.0f;
     lowPassed.lowPassQ = 0.707f;
+    lowPassed.lowPassEnabled = true;
+    lowPassed.lowPassSlopeDbPerOct = 12;
 
     const auto highPassRatio = render (100.0, highPassed) / juce::jmax (1.0e-9f, render (100.0, flat));
     const auto lowPassRatio = render (10000.0, lowPassed) / juce::jmax (1.0e-9f, render (10000.0, flat));
@@ -4667,7 +4713,8 @@ int runPostEqTest()
                           && std::abs (renderedHighPass - highPassAt50) < 2.0f;
 
     const bool passed = boostOk && cutOk && isolationOk && hpfOk && lpfOk
-                     && bypassOk && responseOk && typeResponseOk && typeAudioOk;
+                     && bypassOk && responseOk && typeResponseOk && typeAudioOk
+                     && disabledOk && disabledPassOk && slopeOk;
 
     std::cout << "postEq boost=" << boostGain << " dB"
               << " cut=" << cutGain << " dB"
@@ -4677,6 +4724,9 @@ int runPostEqTest()
               << " bypass=" << bypassed1k
               << " response1k=" << responseAt1k
               << " response100=" << responseAt100
+              << " disabled=" << disabledResponse
+              << " disabledHp=" << disabledHighPassResponse
+              << " slope=" << slope12 << "/" << slope24 << "/" << slope48
               << " lowPass50=" << lowPassAt50
               << " highPass50=" << highPassAt50
               << " renderedLowPass=" << renderedLowPass
@@ -4696,7 +4746,11 @@ int runPostEqStateMigrationTest()
     {
         return id.startsWith ("postEqBand")
             || id == "postEqHpfQ"
-            || id == "postEqLpfQ";
+            || id == "postEqLpfQ"
+            || id == "postEqHpfOn"
+            || id == "postEqLpfOn"
+            || id == "postEqHpfSlope"
+            || id == "postEqLpfSlope";
     };
 
     for (int i = state.getNumChildren(); --i >= 0;)
@@ -4748,6 +4802,10 @@ int runPostEqStateMigrationTest()
                             && std::abs (value ("postEqLpfFreq") - 12000.0f) < 0.01f
                             && std::abs (value ("postEqHpfQ") - 0.707f) < 0.01f
                             && std::abs (value ("postEqLpfQ") - 0.707f) < 0.01f;
+    const bool passSwitchesOk = value ("postEqHpfOn") < 0.5f
+                             && value ("postEqLpfOn") < 0.5f
+                             && std::abs (value ("postEqHpfSlope") - 1.0f) < 0.01f
+                             && std::abs (value ("postEqLpfSlope") - 1.0f) < 0.01f;
     const bool defaultsOk = std::abs (value ("postEqBand3Freq") - 500.0f) < 0.01f
                          && std::abs (value ("postEqBand3Gain")) < 0.01f;
     const bool typesOk =
@@ -4813,16 +4871,26 @@ int runPostEqStateMigrationTest()
 
     const bool v5GainOk = std::abs (value ("postEqBand1Gain") + 2.0f) < 0.01f;
 
+    bool enabledOk = true;
+
+    for (int band = 0; band < namberry::PostAmpEQ::kNumBands; ++band)
+    {
+        if (value ("postEqBand" + juce::String (band) + "On") < 0.5f)
+            enabledOk = false;
+    }
+
     const bool passed = lowShelfOk && midOk && highShelfOk && passFiltersOk
-                     && defaultsOk && typesOk && legacyRemoved()
-                     && v5TypesOk && v5GainOk;
+                     && passSwitchesOk && defaultsOk && typesOk && legacyRemoved()
+                     && v5TypesOk && v5GainOk && enabledOk;
 
     std::cout << "postEq migration lowShelf=" << (lowShelfOk ? "ok" : "bad")
               << " mid=" << (midOk ? "ok" : "bad")
               << " highShelf=" << (highShelfOk ? "ok" : "bad")
               << " passFilters=" << (passFiltersOk ? "ok" : "bad")
+              << " passSwitches=" << (passSwitchesOk ? "ok" : "bad")
               << " defaults=" << (defaultsOk ? "ok" : "bad")
               << " types=" << (typesOk ? "ok" : "bad")
+              << " enabled=" << (enabledOk ? "ok" : "bad")
               << " v5Types=" << (v5TypesOk ? "ok" : "bad")
               << " v5Gain=" << (v5GainOk ? "ok" : "bad")
               << " legacyRemoved=" << (legacyRemoved() ? "yes" : "no")

@@ -15,6 +15,7 @@ class PostAmpEQ
 {
 public:
     static constexpr int kNumBands = 8;
+    static constexpr int kMaxPassStages = 4;
 
     /// "Low Pass" and "High Pass" are shelving curves so the band's gain knob
     /// always has a useful boost/cut meaning. "Band" is a peaking bell.
@@ -51,6 +52,10 @@ public:
             { 4000.0f, 0.0f, 1.0f,   BandType::Band },
             { 8000.0f, 0.0f, 0.707f, BandType::HighPass }
         }};
+        bool highPassEnabled = false;
+        bool lowPassEnabled = false;
+        int highPassSlopeDbPerOct = 24;
+        int lowPassSlopeDbPerOct = 24;
         float highPassFrequency = 20.0f;
         float highPassQ = 0.707f;
         float lowPassFrequency = 20000.0f;
@@ -69,14 +74,18 @@ public:
 
     void setBandParameters (int bandIdx, float frequency, float gainDb, float q,
                             BandType type, bool enabled = true);
-    void setHighPassParameters (float frequencyHz, float q);
-    void setLowPassParameters (float frequencyHz, float q);
+    void setHighPassParameters (float frequencyHz, float q,
+                                int slopeDbPerOct, bool enabled);
+    void setLowPassParameters (float frequencyHz, float q,
+                               int slopeDbPerOct, bool enabled);
 
     void setBypass (bool bypassed) { bypass_ = bypassed; }
     bool isBypassed() const { return bypass_; }
 
     BandParams getBandParameters (int bandIdx) const;
-    Settings getSettings() const { return { bands_, highPassFrequency_, highPassQ_,
+    Settings getSettings() const { return { bands_, highPassEnabled_, lowPassEnabled_,
+                                            highPassSlopeDbPerOct_, lowPassSlopeDbPerOct_,
+                                            highPassFrequency_, highPassQ_,
                                             lowPassFrequency_, lowPassQ_ }; }
 
     /// Fills outDb with the summed magnitude of the complete EQ. Safe to call
@@ -111,15 +120,22 @@ private:
         { 8000.0f, 0.0f, 0.707f, BandType::HighPass }
     }};
 
+    bool highPassEnabled_ = false;
+    bool lowPassEnabled_ = false;
+    int highPassSlopeDbPerOct_ = 24;
+    int lowPassSlopeDbPerOct_ = 24;
     float highPassFrequency_ = 20.0f;
     float highPassQ_ = 0.707f;
     float lowPassFrequency_ = 20000.0f;
     float lowPassQ_ = 0.707f;
 
-    // [band][channel], plus one filter per channel for each pass filter.
+    // [band][channel], plus up to kMaxPassStages biquad sections per channel
+    // for each pass filter.
     std::array<std::vector<std::unique_ptr<juce::dsp::IIR::Filter<float>>>, kNumBands> filters_;
-    std::vector<std::unique_ptr<juce::dsp::IIR::Filter<float>>> highPassFilters_;
-    std::vector<std::unique_ptr<juce::dsp::IIR::Filter<float>>> lowPassFilters_;
+    std::array<std::vector<std::unique_ptr<juce::dsp::IIR::Filter<float>>>,
+               kMaxPassStages> highPassFilters_;
+    std::array<std::vector<std::unique_ptr<juce::dsp::IIR::Filter<float>>>,
+               kMaxPassStages> lowPassFilters_;
 };
 
 } // namespace namberry

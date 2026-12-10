@@ -129,6 +129,7 @@ For each band `N` = `0`…`7`:
 | `postEqBandNGain` | float | −24…+24 dB | 0 |
 | `postEqBandNQ` | float | 0.1…10 | see below |
 | `postEqBandNType` | choice | 0 Low Pass, 1 High Pass, 2 Band | see below |
+| `postEqBandNOn` | bool | — | on |
 
 | Band | Frequency | Q | Type |
 |---|---|---|---|
@@ -141,15 +142,32 @@ For each band `N` = `0`…`7`:
 | 6 | 4000 Hz | 1.0 | Band |
 | 7 | 8000 Hz | 0.707 | High Pass (high shelf) |
 
+`postEqBandNOn` enables a band. Turning a band off keeps its frequency, gain, Q
+and type intact but removes it from both the audio path and the response curve.
+The editor toggles it by double-clicking the node, which stays at its current
+vertical position. Version 21 adds these parameters; older sessions start with
+every band enabled.
+
 Global Post EQ parameters:
 
 | ID | Type | Range | Default |
 |---|---|---|---|
 | `postEqBypass` | bool | — | off (active) |
+| `postEqHpfOn` | bool | — | off |
 | `postEqHpfFreq` | float | 20…2000 Hz | 20 |
 | `postEqHpfQ` | float | 0.1…10 | 0.707 |
+| `postEqHpfSlope` | choice | 0 12, 1 24, 2 48 dB/oct | 1 (24) |
+| `postEqLpfOn` | bool | — | off |
 | `postEqLpfFreq` | float | 2000…20000 Hz | 20000 |
 | `postEqLpfQ` | float | 0.1…10 | 0.707 |
+| `postEqLpfSlope` | choice | 0 12, 1 24, 2 48 dB/oct | 1 (24) |
+
+The HPF and LPF start disabled. Enabling one applies the cutoff at the handle
+line; the slope choice cascades one to four biquad sections (12/24/48 dB/oct).
+Double-clicking a filter handle toggles it without moving the cutoff. Disabled
+filters are excluded from both the response curve and the audio. Version 22
+added the switches and slope; older sessions keep the old 20 Hz / 20 kHz
+settings with both filters off.
 
 ## NAM amp
 

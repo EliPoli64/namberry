@@ -268,7 +268,7 @@ browser-ir.png
 
 The tool is headless and also performs interaction checks: it verifies the
 editor opens on the Amp tab, clicks the IR polarity toggle, and exercises the
-Post EQ drag, wheel-Q, double-click reset, and focused-band Boost/Q knobs. If
+Post EQ drag, wheel-Q, double-click off/on, and focused-band Boost/Q knobs. If
 you change layout geometry or component names, update `tests/ui_snapshot.cpp`
 and rerun it.
 
@@ -397,7 +397,9 @@ constexpr int kPhase90StateVersion = 17;
 constexpr int kFeedbackerStateVersion = 18;
 constexpr int kReverbToneStateVersion = 19;
 constexpr int kFeedbackerResponseStateVersion = 20;
-constexpr int kFxStateVersion = kFeedbackerResponseStateVersion;
+constexpr int kPostEqBandEnableStateVersion = 21;
+constexpr int kPostEqPassFilterStateVersion = 22;
+constexpr int kFxStateVersion = kPostEqPassFilterStateVersion;
 ```
 
 `getStateInformation()` writes `fxVersion`; `setStateInformation()` runs the
