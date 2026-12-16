@@ -32,9 +32,9 @@ private:
     static constexpr float kMinFeedback = 0.01f;
     static constexpr float kMaxFeedback = 0.05f;
     static constexpr float kWetHighPassHz = 200.0f;
-    static constexpr float kWetLowPassHz = 4500.0f;
+    static constexpr float kWetLowPassHz = 2300.0f;
     static constexpr float kFilterQ = 0.707f;
-    static constexpr float kMaxWetGain = 0.8f;
+    static constexpr float kMaxWetGain = 1.0f;
     static constexpr float kSmoothingMs = 30.0f;
 
     struct DelayLine

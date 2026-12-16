@@ -370,7 +370,10 @@ constexpr int kTabBypassStateVersion = 16;
 constexpr int kPhase90StateVersion = 17;
 constexpr int kFeedbackerStateVersion = 18;
 constexpr int kReverbToneStateVersion = 19;
-constexpr int kFxStateVersion = kReverbToneStateVersion;
+constexpr int kFeedbackerResponseStateVersion = 20;
+constexpr int kPostEqBandEnableStateVersion = 21;
+constexpr int kPostEqPassFilterStateVersion = 22;
+constexpr int kFxStateVersion = kPostEqPassFilterStateVersion;
 ```
 
 ### Migration history

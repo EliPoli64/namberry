@@ -498,8 +498,10 @@ tone-shaping controls. Each slot keeps its own last-used folder and preset path.
 
 - 0 % is an exact passthrough and the default.
 - Higher values fade in a short, dark stereo tail without changing the dry
-  level.
-- There is no separate Room bypass; turn it to 0 %.
+  level. The wet path uses 28 ms / 34 ms left-right reflections and a 200 Hz–2300 Hz
+  tonal range.
+- There is no separate Room bypass; turn it to 0 %. Turning it back on clears
+  the previous tail.
 - It is a short algorithmic ambience, not a convolution of a real space. Use
   Reverb or Reverb IR for longer tails.
 

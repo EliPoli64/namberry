@@ -84,7 +84,8 @@ Important bypass rules:
   pedal. If `postFxBypass` is on, both are bypassed regardless of their own
   switches.
 - **Room** is a global control, not a tab. It has no bypass switch; amount 0 is
-  an exact passthrough.
+  an exact passthrough. Higher amounts add mono-derived, filtered 28 ms / 34 ms
+  stereo reflections and clear stale tails when re-enabled.
 - Individual pedals keep their own footswitch and are additionally gated by
   their section.
 

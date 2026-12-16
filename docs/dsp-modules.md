@@ -596,12 +596,12 @@ IRs.
 **DSP:** input channels sum to mono, then feed two filtered feedback delays of
 28 ms (left) and 34 ms (right). The offset creates width from a mono source.
 Feedback is intentionally low: 1 % at minimum to 5 % at full amount. The wet
-path is 200 Hz high-passed and 4.5 kHz low-passed, maximum wet gain 0.8
-(~−2 dB); dry stays at unity.
+path is 200 Hz high-passed and 2300 Hz low-passed. Wet gain is shaped from zero
+to unity at full amount; dry stays at unity.
 
 **Control:** `roomAmount` 0–100 %, default 0. 0 % is exact passthrough; higher
-values fade the wet in and increase feedback. Stale delay state is cleared when
-Room is turned back on.
+values fade the wet in and increase feedback. Parameter changes use 30 ms
+smoothing. Stale delay/filter state is cleared when Room is turned back on.
 
 **Rules:** allocate delays/filters in `prepare()`, clear in `reset()`, read the
 cached raw atomic on audio.
