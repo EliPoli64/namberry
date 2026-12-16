@@ -372,15 +372,29 @@ private:
 // A phase vocoder needs an analysis window spanning many periods, so it cannot
 // work at a few milliseconds. This engine instead plays the input back at the
 // transposition ratio with two short read heads and jumps a head back to the
-// other end of a ~10 ms delay line whenever it reaches a boundary. The jump is
-// hidden by a short equal-power crossfade. An 80 ms input history feeds an
+// other end of a delay line whenever it reaches a boundary. The jump is hidden
+// by a short equal-power crossfade. An 80 ms input history feeds an
 // autocorrelation tracker; the detected period places the splice on the nearest
 // whole-period jump and a cumulative phase-error search picks the jump that
 // keeps the output phase locked. The tracker never adds latency.
 //
+// The delay window is sized so a whole input period down to kLowestSpliceHz
+// always fits inside a single jump, including the drift room the chord
+// crossfade needs at the worst-case ratio. That is what keeps low strings
+// (drop tunings, 7-string low B) phase-locked instead of letting them fall back
+// to a least-bad splice that beats against the original.
+//
 // The whole wet signal stays inside [minDelay, maxDelay] behind the write head,
 // so the reported latency is the maximum delay and the dry path can be aligned
 // with a plain fixed delay.
+//==============================================================================
+// Lowest input fundamental the splice window can cover with a whole-period
+// jump, plus the guard band the chord crossfade needs to drift through while
+// the jump happens. Together they set the fixed reported latency of the Low
+// Latency engine (~23 ms at any sample rate).
+constexpr double kLowestSpliceHz = 55.0;        // Drop A / 7-string low B
+constexpr double kSpliceGuardSeconds = 0.0045;  // chord fade + drift + margin
+
 class SpliceEngine final : public PitchEngine
 {
 public:
@@ -391,7 +405,8 @@ public:
         maxBlockSize_ = std::max (1, static_cast<int> (spec.maximumBlockSize));
         sampleRate_ = spec.sampleRate;
 
-        maxDelay_ = std::max (16, static_cast<int> (std::lround (0.010 * sampleRate_)));
+        maxDelay_ = std::max (16, static_cast<int> (std::lround (
+            (1.0 / kLowestSpliceHz + kSpliceGuardSeconds) * sampleRate_)));
         minDelay_ = std::max (4, static_cast<int> (std::lround (0.00017 * sampleRate_)));
 
         if (minDelay_ >= maxDelay_ - 8)
@@ -440,7 +455,7 @@ public:
         pitchMaxLag_ = std::max (
             pitchMinLag_ + 2,
             std::min (pitchAnalysisSize_ / (2 * pitchDecimation_),
-                      static_cast<int> (std::lround (srDec / 70.0))));
+                      static_cast<int> (std::lround (srDec / 50.0))));
 
         capacity_ = 1;
 
@@ -707,11 +722,12 @@ private:
 
         if (periodCount_ > 0 && jumpRoom > lowJump)
         {
-            // Inversion is a half-period correction. Use it only when the
-            // period is more than twice the jump range, so it never colours
-            // notes that can align directly.
+            // Inversion is a half-period correction. Use it only when no
+            // whole-period jump fits the window, so it never colours notes that
+            // can align directly (an inverted splice cancels at the middle of
+            // the equal-power crossfade).
             const bool allowInversion =
-                longestPeriod > 2.0 * static_cast<double> (jumpRoom);
+                longestPeriod > static_cast<double> (jumpRoom);
 
             for (int jump = lowJump; jump <= jumpRoom; ++jump)
             {
@@ -1000,7 +1016,7 @@ private:
                 int peakCount = 0;
                 const float threshold = maxMagnitude * 0.12f;
                 const int minBin = std::max (
-                    1, static_cast<int> (std::lround (60.0 * fftSize_ / sampleRate_)));
+                    1, static_cast<int> (std::lround (45.0 * fftSize_ / sampleRate_)));
 
                 for (int b = minBin + 1; b < bins - 1
                                            && peakCount < static_cast<int> (peaks.size()); ++b)
@@ -1195,7 +1211,7 @@ private:
     int periodHistoryCount_ = 0;
     int periodHistoryIndex_ = 0;
     double periodSamples_ = 0.0;
-    static constexpr int kMaxPeriods = 3;
+    static constexpr int kMaxPeriods = 4;
     juce::Random random_ { 0x51ced };
     std::array<double, kMaxPeriods> periods_ {};
     std::array<float, kMaxPeriods> periodWeights_ {};
@@ -1435,7 +1451,7 @@ void PitchShifter::prepare (const juce::dsp::ProcessSpec& spec, QualityMode qual
 
         if (mode == QualityMode::lowLatency)
         {
-            // Low Latency is always the deterministic 10 ms splice engine. This
+            // Low Latency is always the deterministic splice engine. This
             // also keeps "quality off" genuinely low-latency when Rubber Band is
             // installed, instead of inheriting its much longer block size.
             engine = std::make_unique<SpliceEngine>();

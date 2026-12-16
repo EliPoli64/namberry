@@ -19,7 +19,7 @@ scripts/                    per-format build helpers
 src/
   PluginProcessor.*         processor: APVTS, chain, state, presets, files
   PluginEditor.*            JUCE editor: tabs, hardware UI, custom controls
-  main.cpp                  standalone entry point
+  main.cpp                  custom standalone app (128-sample default buffer)
 
   nam_model_loader.cpp      NAM inference wrapper (amp + pedal)
   impersonator.cpp          pickup-shaping EQ pedal

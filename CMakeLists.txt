@@ -70,6 +70,7 @@ juce_add_binary_data(NAMBerryBinaryData
 
 # --- Source Files ---
 target_sources(NAMBerry PRIVATE
+    src/main.cpp
     src/PluginProcessor.cpp
     src/PluginEditor.cpp
     src/directory_browser.cpp
@@ -131,6 +132,12 @@ target_compile_definitions(NAMBerry PRIVATE
     JUCE_USE_CURL=0
     EIGEN_MAX_ALIGN_BYTES=0
     EIGEN_DONT_VECTORIZE
+)
+
+# Use the project's standalone app (src/main.cpp) so it can open with a
+# low-latency default buffer size. This only affects the Standalone format.
+target_compile_definitions(NAMBerry PUBLIC
+    JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1
 )
 
 if(NAM_AVAILABLE)

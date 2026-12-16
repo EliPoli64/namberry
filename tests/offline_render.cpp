@@ -215,9 +215,12 @@ int runPitchTest()
         }
 
         const bool inactiveAgain = latencyCapo.getReportedLatencySamples() == 0;
+        // The splice window is sized to hold a whole input period down to 55 Hz
+        // (Drop A / 7-string low B) plus the chord drift guard, so Low Latency
+        // reports roughly 23 ms. It stays far below the Quality engines.
         const bool lowLatencyIsFast =
             latencyCapo.getLatencySamples() > 0
-            && latencyCapo.getLatencySamples() <= static_cast<int> (0.012 * sampleRate);
+            && latencyCapo.getLatencySamples() <= static_cast<int> (0.025 * sampleRate);
         const bool latencyPassed = startsInactive && immediateDry
                                 && activeReportsLatency && inactiveAgain
                                 && lowLatencyIsFast;
@@ -345,7 +348,9 @@ int runPitchLowNoteTest()
     const Case cases[] = {
         { 82.41,   7 },
         { 82.41, -12 },
-        { 110.0,  -5 }
+        { 110.0,  -5 },
+        { 73.42, -12 },   // Drop D low string
+        { 55.0,  -12 }    // Drop A / 7-string low B: bottom of the splice window
     };
 
     bool allPassed = true;
@@ -424,7 +429,11 @@ int runPitchLowNoteTest()
                 peakBin = i;
 
         const float fftFrequency = (float) peakBin * (float) sampleRate / (float) fftSize;
-        const float primary = fftFrequency;
+        // Zero-crossing is sub-cent for these clean tones and, unlike the FFT
+        // peak, is not quantised by the bin width (which is useless below
+        // ~40 Hz with a 16384-point transform). Fall back to the FFT if the
+        // zero-crossing estimate is unavailable.
+        const float primary = zeroCrossing > 0.0f ? zeroCrossing : fftFrequency;
         const float cents = primary > 0.0f
             ? 1200.0f * std::log2 (primary / static_cast<float> (expected))
             : 9999.0f;
@@ -432,7 +441,7 @@ int runPitchLowNoteTest()
         const double energyRatio = inputEnergy > 0.0
             ? std::sqrt (outputEnergy / inputEnergy)
             : 0.0;
-        const bool passed = std::abs (cents) < 40.0f && energyRatio > 0.25;
+        const bool passed = std::abs (cents) < 15.0f && energyRatio > 0.25;
 
         allPassed = allPassed && passed;
         std::cout << "low pitch " << testCase.frequency << " Hz "
@@ -525,9 +534,16 @@ int runPitchChordTest()
         int semitones;
     };
 
+    // Each shifted note must land on a frequency that is not shared with an
+    // original note, otherwise the Goertzel probe at that frequency measures
+    // leakage from the untouched chord tone instead of the shifted one. E5 down
+    // a fifth (the old case) maps the octave onto the fifth's own frequency, so
+    // it cannot be scored per-note; a whole-tone shift avoids the overlap and
+    // still exercises the low strings.
     const Chord chords[] = {
         { "C major +5", { 130.81f, 164.81f, 196.00f }, 5 },
-        { "E5 -5",      { 82.41f, 123.47f, 164.81f }, -5 }
+        { "E5 -2",      { 82.41f, 123.47f, 164.81f }, -2 },
+        { "A5 -2",      { 55.00f, 82.41f, 110.00f }, -2 }
     };
 
     bool allPassed = true;
@@ -611,12 +627,12 @@ int runPitchChordTest()
                       << " ratio=" << noteRatio << "\n";
         }
 
-        // A single splice cannot align every note of a chord: a perfect fifth
-        // has no common period inside the delay window. Require the shifted
-        // chord to dominate overall, at least two notes to dominate, and no
-        // note to collapse completely.
+        // A single splice cannot align every note of a chord perfectly. Require
+        // the shifted chord to dominate overall, at least two notes to dominate,
+        // and every note's shifted energy to exceed its leftover original
+        // energy (weakest > 0.8 keeps a real gain instead of a tie).
         const bool chordPassed = dominantNotes >= 2
-                              && weakestRatio > 0.5
+                              && weakestRatio > 0.8
                               && totalShifted > totalOriginal * 1.1;
         allPassed = allPassed && chordPassed;
 
@@ -718,7 +734,7 @@ int runPitchRobustnessTest()
                 outputEnergy += static_cast<double> (value) * value;
 
             const double energyRatio = std::sqrt (outputEnergy / analysis.size()) / 0.1414;
-            const bool passed = std::abs (cents) < 20.0f && energyRatio > 0.5;
+            const bool passed = std::abs (cents) < 10.0f && energyRatio > 0.5;
             allPassed = allPassed && passed;
 
             std::cout << "pitch robust sr=" << sampleRate

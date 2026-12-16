@@ -70,12 +70,16 @@ bypass. Starts bypassed.
 
 - **Splice** — self-contained time-domain shifter used by **Low Latency**. It
   reads the input back at the transposition ratio with two short grains and
-  jumps a grain across a ~10 ms delay line. An ~80 ms input history tracks the
-  primary period and identifies the distinct spectral partials of a chord. Each
-  splice jump minimises the weighted phase error
-  across up to three tracked periods, with a longer crossfade and phase dithering
-  in chord mode. A short equal-power crossfade hides the splice. This engine
-  needs no external library.
+  jumps a grain across a delay line. An ~80 ms input history tracks the primary
+  period and identifies the distinct spectral partials of a chord. Each splice
+  jump minimises the weighted phase error across up to four tracked periods. A
+  short equal-power crossfade hides the splice. The delay window is sized so a
+  whole input period down to 55 Hz always fits inside one jump, including the
+  drift room the chord crossfade needs at the worst-case ratio, which keeps drop
+  tunings and 7-string low B phase-locked. A half-period inverted splice is only
+  allowed when no whole-period jump fits, because an inverted splice cancels at
+  the middle of the equal-power crossfade. This engine needs no external
+  library.
 - **Rubber Band** — loaded dynamically at runtime when `librubberband` is
   present. Used by **Quality**. Real-time, formant-aware, well under 1 cent
   error in tests.
@@ -88,11 +92,12 @@ so host block-size and sample-rate changes cannot reallocate or corrupt state.
 **Controls:** Semitones (−12…+12), Tone Match (0–100 %), Mix (0–100 %, default
 100 %), Quality toggle, bypass.
 
-**Latency:** Low Latency reports the splice delay line, ~10 ms (441/480/960
-samples at 44.1/48/96 kHz). Quality reports the phase-vocoder block (100 ms for
-Stretch; the Rubber Band block for Rubber Band). While active, the dry path is
-delayed by the same amount and mono-summed so it stays centred. Bypassed, 0
-semitones or 0 % mix passes dry immediately and reports 0 samples.
+**Latency:** Low Latency reports the splice delay line, roughly 23 ms
+(1089/2177 samples at 48/96 kHz, 1000 at 44.1 kHz). Quality reports the
+phase-vocoder block (100 ms for Stretch; the Rubber Band block for Rubber Band).
+While active, the dry path is delayed by the same amount and mono-summed so it
+stays centred. Bypassed, 0 semitones or 0 % mix passes dry immediately and
+reports 0 samples.
 
 **Tone Match:** corrects the formant envelope toward the source. 100 % holds the
 source formants; 0 % lets them shift with the pitch. It is implemented only by
@@ -104,11 +109,13 @@ and ignores it.
 tests; an unavailable Rubber Band falls back to Stretch.
 
 **Accuracy:** the splice engine locks the tracked period and places splices on
-whole-period boundaries. The tests measure ~0.02 cents at 220 Hz and ~8 cents at
-guitar low E across 44.1/48/96 kHz. Chords use the spectral multi-period path: a
-triad's shifted notes all dominate, while a perfect fifth has no common period
-inside the window, so one partial can still leak. Quality mode remains the
-reference for dense chords and very low drop tunings.
+whole-period boundaries. Because the window covers a whole period down to 55 Hz,
+the tests measure well under 1 cent on low notes from A1 (55 Hz) up through
+low E across 44.1/48/96 kHz. Chords use the spectral multi-period path: a
+triad's shifted notes all dominate, and a low power chord shifted by a whole
+tone keeps every note's shifted energy ahead of its original. Notes below 55 Hz
+(e.g. 8-string F#) fall outside the window and use a least-bad splice; Quality
+mode remains the reference for those and for dense chords.
 
 **Rules:**
 

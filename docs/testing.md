@@ -144,10 +144,10 @@ The no-argument smoke test uses the dry/effect chain without a NAM model.
 | `--detector` | Pitch detection across 82.41–440 Hz |
 | `--detected-stage` | Detector → Low Latency pitch stage |
 | `--pitch` | Pitch accuracy and dry/bypass behavior |
-| `--pitch-low` | Low-note tracking at guitar low E and drop tuning |
+| `--pitch-low` | Low-note tracking at guitar low E, Drop D and Drop A / 7-string low B |
 | `--pitch-robust` | Sample-rate and randomized host-block robustness in both quality modes |
 | `--pitch-blocks` | Low Latency splice at 128, 192, 256 and 512-sample host blocks |
-| `--pitch-chords` | C major triad and E5 power chord: shifted notes dominate, no partial collapses |
+| `--pitch-chords` | C major triad plus low power chords: shifted notes dominate, no partial collapses |
 | `--persist` | Restore selected amp, pedal and IR paths; skips if local fixtures are missing |
 | `--dirs` | Set the amp, pedal and IR root directories |
 | `<model.nam>` | Full processor with a NAM model |
@@ -172,12 +172,14 @@ NAMBERRY_PITCH_ENGINE=rubberband "$TEST" --pitch-robust
 The pitch modes print `engine=Splice`, `engine=RubberBand` or `engine=Stretch`.
 CI runs the pitch modes a second time with the Stretch fallback forced.
 
-`--pitch-chords` exercises the Low Latency engine with a C major triad and an
-E5 power chord. The engine detects the distinct spectral periods and places each
-splice against the weighted phase error. A perfect fifth has no common period
-inside the delay window, so the test expects the shifted chord to dominate
-overall, at least two notes to dominate, and no note to collapse; use Quality
-mode when every note of a dense chord must be clean.
+`--pitch-chords` exercises the Low Latency engine with a C major triad and low
+power chords shifted by a whole tone. The engine detects the distinct spectral
+periods and places each splice against the weighted phase error. The chord cases
+pick intervals that do not map one shifted note onto another original note, so
+each note can be scored at its own frequency. The test expects the shifted chord
+to dominate overall, at least two notes to dominate, and every note's shifted
+energy above its leftover original energy. Notes below the 55 Hz window floor and
+dense chords are still cleaner in Quality mode.
 
 ---
 

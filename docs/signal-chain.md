@@ -164,7 +164,7 @@ loosen this without updating the NAM mono-sum logic and the tests.
 
 | Condition | Reported latency |
 |---|---|
-| Pitch active (Low Latency) | measured engine latency (~50 ms for Stretch) |
+| Pitch active (Low Latency) | measured engine latency (~23 ms) |
 | Pitch active (Quality) | measured engine latency (~100 ms for Stretch) |
 | Pitch bypassed / 0 semitones / 0 % mix | 0 samples |
 | NAM model | not separately reported |

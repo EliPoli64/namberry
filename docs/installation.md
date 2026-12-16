@@ -257,7 +257,10 @@ clear the plugin cache in the DAW.
 ### Standalone
 
 1. Launch the `NAMberry` binary.
-2. Open the audio settings and choose the device, sample rate and buffer size.
+2. The standalone opens at a 128-sample buffer by default (the nearest size the
+   device supports if 128 is unavailable), which suits live playing. Open the
+   audio settings to change the device, sample rate or buffer size; your choice
+   is saved for the next launch.
 3. The editor opens on the **Amp** tab. Load an amp `.nam` model from the model
    display (tap the screen or use **LOAD**).
 4. Optionally load a pedal model on **Boost → PEDAL**, and cabinet IRs on the
@@ -327,8 +330,9 @@ uses an old argument form. Do not remove it unless NeuralAudio is updated.
 ### Pitch shifting sounds rough or flat on low notes
 
 Try **Quality** mode and install the Rubber Band runtime library. Low Latency
-uses a ~10 ms splice engine that tracks the full guitar range within roughly
-8 cents at low E; Quality is the reference for very low drop tunings and chords.
+uses a ~23 ms splice engine whose window covers a whole period down to 55 Hz, so
+standard, Drop D and Drop A / 7-string low B stay in tune. Material below 55 Hz
+(8-string F#) and dense chords are still more accurate in Quality mode.
 See [Runtime dependency: Rubber Band](#runtime-dependency-rubber-band-optional).
 
 ### Headless UI snapshot fails to open a display

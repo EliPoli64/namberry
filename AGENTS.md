@@ -82,7 +82,7 @@ src/
   room_sim.cpp
   midi_control_map.cpp      MIDI CC -> parameter mappings (MIDI learn)
   directory_browser.cpp     legacy, compiled but not reachable from UI
-  main.cpp                  standalone entry point
+  main.cpp                  custom standalone app (default 128-sample buffer)
 
 include/namberry/           public DSP module headers (#pragma once)
 tests/offline_render.cpp    offline DSP / state / persistence tests
@@ -225,6 +225,7 @@ TEST=./build-standalone/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTes
 "$TEST" --pitch-low
 "$TEST" --pitch-robust
 "$TEST" --pitch-blocks
+"$TEST" --pitch-chords
 ```
 
 Fixture/diagnostic-only modes:
