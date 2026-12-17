@@ -32,11 +32,26 @@ void PostEffects::prepare (const juce::dsp::ProcessSpec& spec)
     reverbToneFilter_.setCutoffFrequency (juce::jmin (1000.0f,
                                                       static_cast<float> (spec.sampleRate * 0.45)));
 
+    reverbShimmerToneFilter_.prepare (toneSpec);
+    reverbShimmerToneFilter_.setType (juce::dsp::FirstOrderTPTFilterType::lowpass);
+    reverbShimmerToneFilter_.setCutoffFrequency (juce::jmin (2400.0f,
+                                                             static_cast<float> (spec.sampleRate * 0.45)));
+
     delayToneSmoothed_.reset (spec.sampleRate, 0.02);
     delayFuzzSmoothed_.reset (spec.sampleRate, 0.02);
     reverbToneSmoothed_.reset (spec.sampleRate, 0.02);
+    reverbShimmerAmount_.reset (spec.sampleRate, 0.05);
 
-    reverbDry_.setSize (2, juce::jmax (static_cast<int> (spec.maximumBlockSize), 8192));
+    const int scratchSamples = juce::jmax (static_cast<int> (spec.maximumBlockSize), 8192);
+    reverbDry_.setSize (2, scratchSamples);
+    reverbShimmerWet_.setSize (2, scratchSamples);
+
+    // The higher-latency phase-vocoder is confined to the added shimmer voice;
+    // the dry and unshifted reverb paths keep their existing timing.
+    reverbShifter_.prepare (spec, PitchShifter::QualityMode::quality);
+    // One fixed octave voice; shimmer does not generate additional intervals.
+    reverbShifter_.setTransposeSemitones (12.0f);
+    reverbShifter_.setTone (0.35f);
 
     reverb_.prepare (spec);
 
@@ -54,8 +69,13 @@ void PostEffects::reset()
     delayToneSmoothed_.setCurrentAndTargetValue (delayTone_);
     delayFuzzSmoothed_.setCurrentAndTargetValue (delayFuzz_);
     reverbToneFilter_.reset();
+    reverbShimmerToneFilter_.reset();
     reverbToneSmoothed_.setCurrentAndTargetValue (reverbTone_);
+    reverbShimmerAmount_.setCurrentAndTargetValue (
+        reverbShimmer_ && ! reverbBypass_ && ! bypass_ ? 1.0f : 0.0f);
     reverbDry_.clear();
+    reverbShimmerWet_.clear();
+    reverbShifter_.reset();
     reverb_.reset();
 }
 
@@ -115,6 +135,46 @@ void PostEffects::setReverbTone (float value)
     // -1 is dark, +1 is bright and 0 is neutral.
     reverbTone_ = juce::jlimit (-1.0f, 1.0f, value * 0.01f);
     reverbToneSmoothed_.setTargetValue (reverbTone_);
+}
+
+void PostEffects::setReverbShimmer (bool value)
+{
+    if (value == reverbShimmer_)
+        return;
+
+    reverbShimmer_ = value;
+
+    if (value)
+    {
+        reverbShifter_.reset();
+        reverbShimmerToneFilter_.reset();
+    }
+
+    updateReverbShimmerTarget();
+}
+
+void PostEffects::setReverbBypass (bool value)
+{
+    if (value == reverbBypass_)
+        return;
+
+    reverbBypass_ = value;
+
+    if (value)
+    {
+        reverbShifter_.reset();
+        reverbShimmerToneFilter_.reset();
+    }
+
+    updateReverbShimmerTarget();
+}
+
+void PostEffects::updateReverbShimmerTarget()
+{
+    const float target = reverbShimmer_ && ! reverbBypass_ && ! bypass_ ? 1.0f : 0.0f;
+
+    if (! juce::approximatelyEqual (reverbShimmerAmount_.getTargetValue(), target))
+        reverbShimmerAmount_.setTargetValue (target);
 }
 
 //==============================================================================
@@ -226,7 +286,8 @@ void PostEffects::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
     }
 
     // Algorithmic reverb. The wet-only tail is tone-shaped before the explicit
-    // dry/wet mix, so Tone never changes the dry guitar.
+    // dry/wet mix, so Tone never changes the dry guitar. Shimmer adds a bright,
+    // octave-up layer to the wet return without feeding back into the dry path.
     if (! reverbBypass_ && numSamples <= reverbDry_.getNumSamples())
     {
         for (int ch = 0; ch < numChannels; ++ch)
@@ -234,19 +295,43 @@ void PostEffects::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
 
         reverb_.process (context);
 
+        const bool shimmerActive = reverbShimmer_ || reverbShimmerAmount_.isSmoothing()
+                                || reverbShimmerAmount_.getCurrentValue() > 0.0001f;
+
+        if (shimmerActive)
+        {
+            reverbShimmerWet_.clear (0, numSamples);
+            reverbShimmerWet_.clear (1, numSamples);
+            reverbShifter_.process (buffer, reverbShimmerWet_, numSamples);
+        }
+
         for (int i = 0; i < numSamples; ++i)
         {
             // Negative tone keeps the lows, positive keeps the highs; 0 is flat.
             const float tone = reverbToneSmoothed_.getNextValue();
             const float lowGain = 1.0f - juce::jmax (0.0f, tone);
             const float highGain = 1.0f + juce::jmin (0.0f, tone);
+            const float shimmerAmount = shimmerActive
+                ? reverbShimmerAmount_.getNextValue() : 0.0f;
 
             for (int ch = 0; ch < numChannels; ++ch)
             {
                 const float dry = reverbDry_.getSample (ch, i);
                 const float wet = buffer.getSample (ch, i);
-                const float low = reverbToneFilter_.processSample (ch, wet);
-                const float shaped = low * lowGain + (wet - low) * highGain;
+                float shimmerWet = 0.0f;
+
+                if (shimmerActive)
+                {
+                    const float octave = reverbShimmerWet_.getSample (ch, i);
+                    const float lowOctave = reverbShimmerToneFilter_.processSample (ch, octave);
+                    const float brightOctave = lowOctave * 0.95f
+                                             + (octave - lowOctave) * 1.05f;
+                    shimmerWet = brightOctave * (0.32f * shimmerAmount);
+                }
+
+                const float layeredWet = wet + shimmerWet;
+                const float low = reverbToneFilter_.processSample (ch, layeredWet);
+                const float shaped = low * lowGain + (layeredWet - low) * highGain;
 
                 buffer.setSample (ch, i,
                                   dry * (1.0f - reverbMix_) + shaped * reverbMix_);

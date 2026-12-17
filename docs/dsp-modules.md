@@ -543,13 +543,19 @@ repeat.
 
 ### Reverb
 
-`juce::dsp::Reverb` with Mix, Decay, Width, Tone and bypass. The reverb runs
-wet-only and the tail is tone-shaped with a tilt filter around 1 kHz before the
-explicit dry/wet mix, so negative Tone darkens the tail, positive Tone brightens
-it, and 0 is neutral. The dry/wet scaling is compensated so increasing reverb
-never boosts the dry guitar, and Tone never touches the dry signal.
+`juce::dsp::Reverb` with Mix, Decay, Width, Tone, Shimmer and bypass. The reverb
+runs wet-only and the tail is tone-shaped with a tilt filter around 1 kHz before
+the explicit dry/wet mix, so negative Tone darkens the tail, positive Tone
+brightens it, and 0 is neutral. Shimmer adds a smoothed, octave-up wet layer from
+the `PitchShifter` quality engine at a fixed +12 semitones, with partial formant
+shift, a stronger wet blend and a subtle high-frequency tilt. Its higher latency
+is confined to the added layer; the
+dry and unshifted reverb paths keep their existing timing. The shifter and buffers
+are prepared outside the audio callback. Shimmer does not feed back into the
+reverb or touch the dry path. The dry/wet scaling is compensated so
+increasing reverb never boosts the dry guitar.
 
-**Tests:** `--reverb-dry`, `--reverb-tone`.
+**Tests:** `--reverb-dry`, `--reverb-tone`, `--reverb-shimmer`.
 
 ---
 

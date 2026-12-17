@@ -330,6 +330,7 @@ signal. The parameter ID, range and default are unchanged.
 | `reverbDecay` | float | 0…1 | 0.5 |
 | `reverbWidth` | float | 0…1 | 0.7 |
 | `reverbTone` | float | −100…+100 % | 0 |
+| `reverbShimmer` | bool | — | off |
 | `reverbBypass` | bool | — | on (bypassed) |
 
 ## Reverb IR
@@ -373,7 +374,8 @@ constexpr int kReverbToneStateVersion = 19;
 constexpr int kFeedbackerResponseStateVersion = 20;
 constexpr int kPostEqBandEnableStateVersion = 21;
 constexpr int kPostEqPassFilterStateVersion = 22;
-constexpr int kFxStateVersion = kPostEqPassFilterStateVersion;
+constexpr int kReverbShimmerStateVersion = 23;
+constexpr int kFxStateVersion = kReverbShimmerStateVersion;
 ```
 
 ### Migration history
@@ -397,6 +399,10 @@ constexpr int kFxStateVersion = kPostEqPassFilterStateVersion;
 | 17 | Replaced the selectable-stage/feedback phaser with a fixed four-stage Phase 90 model; removed `phaserFeedback` and `phaserStages` |
 | 18 | Added the Feedbacker (bypassed by default), its envelope/sustain controls, and the momentary HOLD switch |
 | 19 | Added `reverbTone` (−100…+100 %, default 0) and moved the algorithmic reverb to a wet-only tone-shaped path |
+| 20 | Added the Feedbacker Response macro (50 %) |
+| 21 | Added per-band Post EQ enable switches (on) |
+| 22 | Added Post EQ HPF/LPF enable switches (off) and slope controls |
+| 23 | Added `reverbShimmer` (off), preserving the existing reverb sound in older sessions |
 
 Rules for a new migration:
 

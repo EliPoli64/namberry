@@ -213,6 +213,7 @@ private:
         std::atomic<float>* reverbDecay = nullptr;
         std::atomic<float>* reverbWidth = nullptr;
         std::atomic<float>* reverbTone = nullptr;
+        std::atomic<float>* reverbShimmer = nullptr;
         std::atomic<float>* reverbIrBypass = nullptr;
         std::atomic<float>* reverbIrLeftMix = nullptr;
         std::atomic<float>* reverbIrRightMix = nullptr;

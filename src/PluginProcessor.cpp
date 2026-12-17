@@ -485,6 +485,8 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
         "reverbTone", "Reverb Tone",
         juce::NormalisableRange<float>(-100.0f, 100.0f, 1.0f), 0.0f,
         juce::AudioParameterFloatAttributes().withLabel ("%")));
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        "reverbShimmer", "Reverb Shimmer", false));
 
     // ---- Convolution reverb IR (separate Post FX pedal) ----
     params.push_back(std::make_unique<juce::AudioParameterBool>(
@@ -592,7 +594,8 @@ constexpr int kReverbToneStateVersion = 19;
 constexpr int kFeedbackerResponseStateVersion = 20;
 constexpr int kPostEqBandEnableStateVersion = 21;
 constexpr int kPostEqPassFilterStateVersion = 22;
-constexpr int kFxStateVersion = kPostEqPassFilterStateVersion;
+constexpr int kReverbShimmerStateVersion = 23;
+constexpr int kFxStateVersion = kReverbShimmerStateVersion;
 
 juce::ValueTree findParameterState (const juce::ValueTree& state, const juce::String& id)
 {
@@ -861,6 +864,14 @@ void migratePostEqPassFilterState (juce::ValueTree& state)
     addParameterIfMissing (state, "postEqHpfSlope", 1.0f);
     addParameterIfMissing (state, "postEqLpfSlope", 1.0f);
     state.setProperty ("fxVersion", kPostEqPassFilterStateVersion, nullptr);
+}
+
+void migrateReverbShimmerState (juce::ValueTree& state)
+{
+    // Version 23 adds an optional octave-up wet layer. Old sessions keep the
+    // original algorithmic reverb sound with Shimmer disabled.
+    addParameterIfMissing (state, "reverbShimmer", 0.0f);
+    state.setProperty ("fxVersion", kReverbShimmerStateVersion, nullptr);
 }
 
 void migrateFxCamelCaseState (juce::ValueTree& state)
@@ -1151,6 +1162,7 @@ NAMBerryProcessor::NAMBerryProcessor()
     postFxParams_.reverbDecay = cacheFx ("reverbDecay");
     postFxParams_.reverbWidth = cacheFx ("reverbWidth");
     postFxParams_.reverbTone = cacheFx ("reverbTone");
+    postFxParams_.reverbShimmer = cacheFx ("reverbShimmer");
     postFxParams_.reverbIrBypass = cacheFx ("reverbIrBypass");
     postFxParams_.reverbIrLeftMix = cacheFx ("reverbIrLeftMix");
     postFxParams_.reverbIrRightMix = cacheFx ("reverbIrRightMix");
@@ -1656,6 +1668,7 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         postEffects_->setReverbDecay (value (fx.reverbDecay));
         postEffects_->setReverbWidth (value (fx.reverbWidth));
         postEffects_->setReverbTone (value (fx.reverbTone));
+        postEffects_->setReverbShimmer (value (fx.reverbShimmer) > 0.5f);
 
         postEffects_->processBlock(buffer, midiMessages);
     }
@@ -1875,6 +1888,9 @@ void NAMBerryProcessor::setStateInformation (const void* data, int sizeInBytes)
 
             if (version < kPostEqPassFilterStateVersion)
                 migratePostEqPassFilterState (state);
+
+            if (version < kReverbShimmerStateVersion)
+                migrateReverbShimmerState (state);
 
             apvts_.replaceState (state);
 

@@ -194,6 +194,8 @@ TEST=./build-standalone/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTes
 "$TEST"                     # dry/effect-chain smoke test
 "$TEST" --reference
 "$TEST" --reverb-dry
+"$TEST" --reverb-tone
+"$TEST" --reverb-shimmer
 "$TEST" --reverb-ir
 "$TEST" --reverb-ir-state
 "$TEST" --delay-feedback
@@ -400,7 +402,8 @@ constexpr int kReverbToneStateVersion = 19;
 constexpr int kFeedbackerResponseStateVersion = 20;
 constexpr int kPostEqBandEnableStateVersion = 21;
 constexpr int kPostEqPassFilterStateVersion = 22;
-constexpr int kFxStateVersion = kPostEqPassFilterStateVersion;
+constexpr int kReverbShimmerStateVersion = 23;
+constexpr int kFxStateVersion = kReverbShimmerStateVersion;
 ```
 
 `getStateInformation()` writes `fxVersion`; `setStateInformation()` runs the

@@ -367,10 +367,33 @@ int main (int argc, char** argv)
         std::cerr << "FAIL: IR polarity toggle not found\n";
     }
 
-    // Post FX tab: both convolution reverb IR slots use the same file picker
-    // pattern as the cabinet loader, each with its own screen and folder.
+    // Post FX tab: the shimmer toggle is host-attached and both convolution
+    // reverb IR slots keep the same file-picker behavior as the cabinet loader.
     tabBar->setCurrentTabIndex (6, false);
     editor.resized();
+
+    if (auto* shimmer = findChildByName (editor, "ReverbShimmerToggle"))
+    {
+        auto* parameter = processor.getValueTreeState().getRawParameterValue ("reverbShimmer");
+        const float before = parameter != nullptr ? parameter->load() : -1.0f;
+
+        click (*shimmer, shimmer->getWidth() * 0.5f, shimmer->getHeight() * 0.5f);
+
+        const float after = parameter != nullptr ? parameter->load() : -1.0f;
+
+        if ((before > 0.5f) == (after > 0.5f))
+        {
+            std::cerr << "FAIL: Reverb Shimmer toggle did not change reverbShimmer\n";
+            return 1;
+        }
+
+        click (*shimmer, shimmer->getWidth() * 0.5f, shimmer->getHeight() * 0.5f);
+    }
+    else
+    {
+        std::cerr << "FAIL: Reverb Shimmer toggle not found\n";
+        return 1;
+    }
 
     for (int slot = 0; slot < 2; ++slot)
     {

@@ -43,7 +43,7 @@ context only.
 | 3 | Amp | Amplifier head with grille and model display |
 | 4 | IR | Brushed-aluminium rack with two IR rows and Blend |
 | 5 | Post EQ | Full-width graphical EQ rack |
-| 6 | Post FX | Pedals: Chorus, Flanger, Delay, Reverb, Reverb IR |
+| 6 | Post FX | Pedals: Chorus, Flanger, Delay, Reverb (including Shimmer), Reverb IR |
 
 Each tab has a hardware icon and a larger label. **Right-click a tab** to toggle
 that section's bypass; the icon dims and shows a red LED while bypassed. The

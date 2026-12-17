@@ -464,9 +464,13 @@ across the range. Mix tops out at 50 %, which is an equal-level dry/wet blend.
 
 ### Reverb
 
-Mix, decay, width, tone, bypass. The dry level is normalized so increasing
-reverb never boosts the dry guitar. **Tone** tilts the reverb tail: −100 is
-dark, +100 is bright, and 0 is neutral; it leaves the dry signal untouched.
+Mix, decay, width, tone, **Shimmer**, bypass. The dry level is normalized so
+increasing reverb never boosts the dry guitar. **Tone** tilts the reverb tail:
+−100 is dark, +100 is bright, and 0 is neutral; it leaves the dry signal
+untouched. **Shimmer** adds a more present octave-up layer to the wet tail with
+less emphasis on the very high frequencies; it does not change the dry guitar
+path. The ordinary reverb response stays immediate;
+only the added octave layer has pitch-shifter latency.
 
 ### Reverb IR
 

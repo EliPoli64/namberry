@@ -5,6 +5,7 @@
 
 #include "namberry/ChorusEnsemble.h"
 #include "namberry/ModulationEffects.h"
+#include "namberry/PitchShifter.h"
 
 namespace namberry {
 
@@ -27,9 +28,12 @@ public:
             chorus_.reset();
             flanger_.reset();
             delayLine_.reset();
+            reverbShifter_.reset();
+            reverbShimmerToneFilter_.reset();
         }
 
         bypass_ = bypassed;
+        updateReverbShimmerTarget();
     }
 
     bool isBypassed() const { return bypass_; }
@@ -83,10 +87,12 @@ public:
     void setReverbDecay (float value);
     void setReverbWidth (float value);
     void setReverbTone (float value);
-    void setReverbBypass (bool value) { reverbBypass_ = value; }
+    void setReverbShimmer (bool value);
+    void setReverbBypass (bool value);
 
 private:
     void updateReverb();
+    void updateReverbShimmerTarget();
 
     double sampleRate_ = 44100.0;
     bool bypass_ = false;
@@ -107,17 +113,22 @@ private:
     float reverbDecay_ = 0.5f;
     float reverbWidth_ = 0.7f;
     float reverbTone_ = 0.0f;
+    bool reverbShimmer_ = false;
 
     ChorusEnsemble chorus_;
     Flanger flanger_;
     juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> delayLine_;
     juce::dsp::FirstOrderTPTFilter<float> delayToneFilter_;
     juce::dsp::Reverb reverb_;
+    PitchShifter reverbShifter_;
     juce::dsp::FirstOrderTPTFilter<float> reverbToneFilter_;
+    juce::dsp::FirstOrderTPTFilter<float> reverbShimmerToneFilter_;
     juce::SmoothedValue<float> delayToneSmoothed_;
     juce::SmoothedValue<float> delayFuzzSmoothed_;
     juce::SmoothedValue<float> reverbToneSmoothed_;
+    juce::SmoothedValue<float> reverbShimmerAmount_;
     juce::AudioBuffer<float> reverbDry_;
+    juce::AudioBuffer<float> reverbShimmerWet_;
 
     float maxDelaySamples_ = 1.0f;
 };

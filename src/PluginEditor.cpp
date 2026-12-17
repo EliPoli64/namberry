@@ -940,6 +940,9 @@ public:
         // from any child component (slider, toggle, label).
         getProperties().set ("paramId", paramId);
 
+        if (paramId == "reverbShimmer")
+            setName ("ReverbShimmer");
+
         addAndMakeVisible (label_);
         label_.setText (text, juce::dontSendNotification);
         label_.setJustificationType (juce::Justification::centred);
@@ -952,6 +955,10 @@ public:
             || dynamic_cast<juce::AudioParameterBool*> (param) != nullptr)
         {
             toggle_.setButtonText ({});
+
+            if (paramId == "reverbShimmer")
+                toggle_.setName ("ReverbShimmerToggle");
+
             addAndMakeVisible (toggle_);
 
             if (invert)
@@ -5345,6 +5352,8 @@ void NAMBerryEditor::buildUi()
         reverb->addItem (makeControl ("reverbDecay", "Decay"));
         reverb->addItem (makeControl ("reverbWidth", "Width"));
         reverb->addItem (makeControl ("reverbTone", "Tone"));
+        reverb->addItem (makeControl ("reverbShimmer", "Shimmer",
+                                      ParamControl::Kind::Toggle));
         reverb->setFooter (makeFootswitch ("reverbBypass", reverbAccent, reverbBody), 92);
     }
 

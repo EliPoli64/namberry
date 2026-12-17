@@ -1122,6 +1122,123 @@ int runReverbToneTest()
     return passed ? 0 : 2;
 }
 
+int runReverbShimmerTest()
+{
+    constexpr int blockSize = 257;
+    constexpr int warmupBlocks = 40;
+    constexpr int captureBlocks = 30;
+    constexpr float inputFrequency = 125.0f;
+    constexpr float octaveFrequency = inputFrequency * 2.0f;
+
+    auto render = [&] (double sampleRate, bool shimmer, float mix)
+    {
+        namberry::PostEffects fx;
+        juce::dsp::ProcessSpec spec;
+        spec.sampleRate = sampleRate;
+        spec.maximumBlockSize = blockSize;
+        spec.numChannels = 2;
+        fx.prepare (spec);
+        fx.setBypass (false);
+        fx.setReverbBypass (false);
+        fx.setReverbMix (mix);
+        fx.setReverbDecay (0.75f);
+        fx.setReverbWidth (0.7f);
+        fx.setReverbShimmer (shimmer);
+
+        juce::AudioBuffer<float> buffer (2, blockSize);
+        juce::MidiBuffer midi;
+        std::vector<float> captured;
+        captured.reserve (captureBlocks * blockSize);
+        int sampleIndex = 0;
+        bool finite = true;
+        float dryError = 0.0f;
+
+        for (int block = 0; block < warmupBlocks + captureBlocks; ++block)
+        {
+            for (int i = 0; i < blockSize; ++i, ++sampleIndex)
+            {
+                const float input = 0.2f * static_cast<float> (
+                    std::sin (2.0 * juce::MathConstants<double>::pi * inputFrequency
+                              * sampleIndex / sampleRate));
+                buffer.setSample (0, i, input);
+                buffer.setSample (1, i, input);
+            }
+
+            fx.processBlock (buffer, midi);
+
+            for (int i = 0; i < blockSize; ++i)
+            {
+                const float left = buffer.getSample (0, i);
+                const float right = buffer.getSample (1, i);
+                finite = finite && std::isfinite (left) && std::isfinite (right)
+                       && std::abs (left) < 4.0f && std::abs (right) < 4.0f;
+
+                if (mix < 0.0001f)
+                {
+                    const float expected = 0.2f * static_cast<float> (
+                        std::sin (2.0 * juce::MathConstants<double>::pi * inputFrequency
+                                  * (sampleIndex - blockSize + i) / sampleRate));
+                    dryError = juce::jmax (dryError,
+                                           juce::jmax (std::abs (left - expected),
+                                                       std::abs (right - expected)));
+                }
+
+                if (block >= warmupBlocks)
+                    captured.push_back (left);
+            }
+        }
+
+        auto rmsAt = [&] (float frequency)
+        {
+            double real = 0.0;
+            double imaginary = 0.0;
+            const int count = static_cast<int> (captured.size());
+
+            for (int i = 0; i < count; ++i)
+            {
+                const double window = 0.5 - 0.5 * std::cos (
+                    2.0 * juce::MathConstants<double>::pi * i / (count - 1));
+                const double phase = 2.0 * juce::MathConstants<double>::pi
+                                   * frequency * i / sampleRate;
+                const double sample = captured[static_cast<size_t> (i)] * window;
+                real += sample * std::cos (phase);
+                imaginary -= sample * std::sin (phase);
+            }
+
+            const double windowSum = count * 0.5;
+            return static_cast<float> (std::sqrt (real * real + imaginary * imaginary)
+                                       / windowSum / std::sqrt (2.0));
+        };
+
+        return std::array<float, 3> { rmsAt (octaveFrequency), dryError,
+                                      finite ? 1.0f : 0.0f };
+    };
+
+    bool octavePresent = true;
+    bool finite = true;
+
+    for (const double sampleRate : { 44100.0, 48000.0, 96000.0 })
+    {
+        const auto normal = render (sampleRate, false, 1.0f);
+        const auto shimmer = render (sampleRate, true, 1.0f);
+        octavePresent = octavePresent
+                     && shimmer[0] > normal[0] * 1.5f + 1.0e-4f;
+        finite = finite && normal[2] > 0.5f && shimmer[2] > 0.5f;
+        std::cout << "reverb shimmer " << sampleRate << " Hz 2x="
+                  << normal[0] << " -> " << shimmer[0] << "\n";
+    }
+
+    const auto dryShimmer = render (48000.0, true, 0.0f);
+    const bool dryUntouched = dryShimmer[1] < 1.0e-6f;
+    finite = finite && dryShimmer[2] > 0.5f;
+    const bool passed = octavePresent && dryUntouched && finite;
+
+    std::cout << "reverb shimmer dryError=" << dryShimmer[1]
+              << " " << (passed ? "PASS" : "FAIL") << "\n";
+
+    return passed ? 0 : 2;
+}
+
 int runReverbIrTest()
 {
     constexpr double sampleRate = 48000.0;
@@ -2587,7 +2704,7 @@ int runFxStateMigrationTest()
     for (const auto* id : { "chorusFeedback", "chorusDelay", "flangerManual",
                             "chorusStereo",
                             "delayTone", "delayFuzz",
-                            "reverbTone",
+                            "reverbTone", "reverbShimmer",
                             "wahBypass", "wahPosition", "wahQ", "wahMix",
                             "autoWahBypass", "autoWahRate", "autoWahDepth",
                             "autoWahFreq", "autoWahQ", "autoWahMix", "autoWahWave",
@@ -2622,6 +2739,7 @@ int runFxStateMigrationTest()
     const float delayTone = params.getRawParameterValue ("delayTone")->load();
     const float delayFuzz = params.getRawParameterValue ("delayFuzz")->load();
     const float reverbTone = params.getRawParameterValue ("reverbTone")->load();
+    const float reverbShimmer = params.getRawParameterValue ("reverbShimmer")->load();
     const float roomAmount = params.getRawParameterValue ("roomAmount")->load();
     const float wahBypass = params.getRawParameterValue ("wahBypass")->load();
     const float wahPosition = params.getRawParameterValue ("wahPosition")->load();
@@ -2677,7 +2795,8 @@ int runFxStateMigrationTest()
                && std::abs (delayTone) < 0.01f
                && std::abs (delayFuzz) < 0.01f
                && std::abs (reverbTone) < 0.01f
-               && std::abs (roomAmount - 0.0f) < 0.01f
+               && reverbShimmer < 0.5f
+                && std::abs (roomAmount - 0.0f) < 0.01f
                && wahBypass > 0.5f
                && std::abs (wahPosition - 50.0f) < 0.01f
                && autoWahBypass > 0.5f
@@ -2699,9 +2818,16 @@ int runFxStateMigrationTest()
                && boostTabBypass < 0.5f
                && irInvert0 < 0.5f
                && reverbIrLeftInvert < 0.5f
-               && fxVersion == 22
+               && fxVersion == 23
                && oldRoomsRemoved
                && phase90LegacyRemoved;
+
+    auto shimmerState = params.copyState();
+    setValue (shimmerState, "reverbShimmer", 1.0f);
+    loadState (shimmerState);
+    const float savedReverbShimmer =
+        params.getRawParameterValue ("reverbShimmer")->load();
+    passed = passed && savedReverbShimmer > 0.5f;
 
     // Without a legacy bypass, the old room mix maps straight to Room.
     auto plainState = params.copyState();
@@ -2769,6 +2895,7 @@ int runFxStateMigrationTest()
               << " pingPong=" << (delayPingPong > 0.5f ? "yes" : "no")
               << " delayTone=" << delayTone << "/" << delayFuzz
               << " reverbTone=" << reverbTone
+              << " shimmer=" << reverbShimmer << "/" << savedReverbShimmer
               << " roomAmount=" << roomAmount
               << " wah=" << wahBypass << "/" << wahPosition
               << " boost=" << boostBypass << "/" << boostLevel
@@ -5478,6 +5605,8 @@ int main (int argc, char** argv)
         return runReverbDryTest();
     if (argc > 1 && juce::String (argv[1]) == "--reverb-tone")
         return runReverbToneTest();
+    if (argc > 1 && juce::String (argv[1]) == "--reverb-shimmer")
+        return runReverbShimmerTest();
     if (argc > 1 && juce::String (argv[1]) == "--reverb-ir")
         return runReverbIrTest();
     if (argc > 1 && juce::String (argv[1]) == "--reverb-ir-state")

@@ -57,6 +57,8 @@ TEST=./build-standalone/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTes
 "$TEST"                 # no-argument dry/effect-chain smoke test
 "$TEST" --reference
 "$TEST" --reverb-dry
+"$TEST" --reverb-tone
+"$TEST" --reverb-shimmer
 "$TEST" --reverb-ir
 "$TEST" --reverb-ir-state
 "$TEST" --delay-feedback
@@ -115,6 +117,7 @@ The no-argument smoke test uses the dry/effect chain without a NAM model.
 | `--reference` | 432/440 Hz tuner reference behavior |
 | `--reverb-dry` | Reverb does not boost the dry signal |
 | `--reverb-tone` | Tone darkens/brightens only the wet tail and leaves the dry path untouched |
+| `--reverb-shimmer` | Shimmer adds octave-up wet energy, preserves the exact dry path at 0 % Mix, and stays finite |
 | `--reverb-ir` | Passthrough with no IR/bypass/0 % Mix; 100 % removes dry; independent slot Mix; local Master; Cutoff trims a late tap; per-slot metadata; oversized blocks |
 | `--reverb-ir-state` | v12 migration to slot Mix/Cutoff/Level and state round-trip |
 | `--delay-feedback` | One repeat at 0, long tail at 10 |
@@ -126,7 +129,7 @@ The no-argument smoke test uses the dry/effect chain without a NAM model.
 | `--modulation` | Finite chorus/flanger/four-stage phaser, bypass |
 | `--wah-boost` | Manual wah sweep, auto-wah, envelope filter, +6 dB clean boost, IR polarity inversion |
 | `--tab-bypass` | Envelope/Phase and Boost group bypasses mute their groups (including the Boost-tab compressor), preserve child bypasses, and are independent of `preFxBypass` |
-| `--fx-state` | Old post-FX ranges/defaults, v13 chorus stereo, v14 delay Tone/Fuzz, v15 wah/boost/polarity, v16 tab bypasses, v17 Phase 90 legacy removal, v18 Feedbacker defaults |
+| `--fx-state` | Old post-FX ranges/defaults, v13–v22 migrations, v23 Shimmer default-off migration and enabled-state round-trip |
 | `--preset` | Preset save/load including amp, cabinet IR and both reverb IR paths |
 | `--compressor` | Gain reduction, automatic makeup, bypass |
 | `--feedbacker` | Pitch latching/freezing, held bloom and ease-in, release-to-off, bounded output, automatic engage on stop and re-duck on restart, BYP disabling automatic sustain, HOLD staying audible while bypassed, HOLD opening while playing, HOLD refusing to start in silence, the Response macro speeding up automatic engagement, and zero Bloom snapping the loop gain on instantly |
