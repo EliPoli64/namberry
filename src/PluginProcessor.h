@@ -106,8 +106,9 @@ public:
     IrLoader* getIrLoader() { return irLoader_.get(); }
     ReverbIrLoader* getReverbIrLoader() { return reverbIrLoader_.get(); }
 
-    /// Live post-EQ signal tap drawn on the Post EQ graph. The editor calls
+    /// Live pre/post-EQ signal taps drawn on the Post EQ graph. The editor calls
     /// update() from its message-thread timer before reading the bins.
+    SignalSpectrum& getPreEqSpectrum() { return preEqSpectrum_; }
     SignalSpectrum& getPostEqSpectrum() { return postEqSpectrum_; }
 
 private:
@@ -127,6 +128,7 @@ private:
     std::unique_ptr<ReverbIrLoader> reverbIrLoader_;
     std::unique_ptr<MultiBandEQ> preAmpEQ_;
     std::unique_ptr<PostAmpEQ> postAmpEQ_;
+    SignalSpectrum preEqSpectrum_;
     SignalSpectrum postEqSpectrum_;
     std::unique_ptr<PostEffects> postEffects_;
     std::unique_ptr<RoomSim> room_;

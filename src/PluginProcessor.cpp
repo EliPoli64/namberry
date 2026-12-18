@@ -1277,6 +1277,7 @@ void NAMBerryProcessor::prepareToPlay (double sampleRate, int maxSamplesPerBlock
     reverbIrLoader_->prepare(spec);
     preAmpEQ_->prepare(spec);
     postAmpEQ_->prepare(spec);
+    preEqSpectrum_.prepare (sampleRate);
     postEqSpectrum_.prepare (sampleRate);
     postEffects_->prepare (spec);
     room_->prepare (spec);
@@ -1602,12 +1603,15 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
                 postEqParams_.lowPassOn->load() > 0.5f);
         }
 
+        if (performanceModeParam_ == nullptr || performanceModeParam_->load() <= 0.5f)
+            preEqSpectrum_.pushBlock (buffer);
+
         postAmpEQ_->processBlock(buffer, midiMessages);
     }
 
-    // Spectrum tap for the Post EQ graph: captures the shaped signal before
-    // the cabinet. pushBlock only copies samples into a lock-free FIFO, and
-    // performance mode skips it entirely.
+    // Post-EQ spectrum tap captures the shaped signal before the cabinet.
+    // pushBlock only copies samples into a lock-free FIFO, and performance
+    // mode skips both taps entirely.
     if (performanceModeParam_ == nullptr || performanceModeParam_->load() <= 0.5f)
         postEqSpectrum_.pushBlock (buffer);
 

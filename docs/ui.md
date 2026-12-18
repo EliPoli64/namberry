@@ -101,7 +101,8 @@ host automation can move the underlying parameter without a mouse event.
 
 `PostEqEditor` is a full-width rack panel, not a grid of knobs.
 
-- A dark inset graph shows the summed response from 20 Hz to 20 kHz.
+- A dark inset graph shows the summed response from 20 Hz to 20 kHz, with
+  overlaid live pre-EQ input and post-EQ output spectra.
 - Eight colour-coded, numbered nodes sit on the curve.
 - Drag horizontally for frequency, vertically for gain.
 - Mouse wheel changes Q.
@@ -182,8 +183,8 @@ The header **Performance** toggle (parameter `reducedMotion`) must:
 
 - snap panel hover glows instead of animating and stop their timers,
 - stop decorative section timers,
-- skip the live Post EQ spectrum FFT and its repaints,
-- skip the audio-thread spectrum tap,
+- skip both live Post EQ spectrum FFTs and their repaints,
+- skip both audio-thread spectrum taps,
 - draw the tuner without moving strobe bands.
 
 Audio quality must not change. Preserve this behavior when adding animated

@@ -34,7 +34,7 @@ src/
   wah_effects.cpp           manual/MIDI wah, auto-wah, envelope filter
   feedbacker.cpp            momentary hold feedback/sustain loop
   post_amp_eq.cpp           eight-band Post-EQ
-  signal_spectrum.cpp       lock-free spectrum tap
+  signal_spectrum.cpp       lock-free pre/post-EQ spectrum taps
   ir_loader.cpp             two cabinet IRs + Blend + polarity
   reverb_ir_loader.cpp      two parallel stereo reverb IRs
   modulation_effects.cpp    shared LFO, flanger, phaser
@@ -131,8 +131,9 @@ does not: allocate in `prepare()`, clear state in `reset()`, process audio in
   - `setLatencySamples()`.
 - **`std::atomic` for simple flags.** e.g. `pendingLatencySamples_`,
   `acousticSimEngaged_`.
-- **Lock-free spectrum FIFO.** `SignalSpectrum::pushBlock()` copies samples on
-  audio; the editor runs the FFT and owns the bins.
+- **Lock-free spectrum FIFOs.** Separate `SignalSpectrum::pushBlock()` taps
+  copy pre- and post-EQ samples on audio; the editor runs both FFTs and owns the
+  bins.
 - **MIDI learn handoff.** The audio thread parks a binding; the map commits it
   on the message thread and re-validates the armed target.
 

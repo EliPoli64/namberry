@@ -1830,10 +1830,11 @@ class PostEqEditor : public juce::Component,
                      private juce::Timer
 {
 public:
-    PostEqEditor (APVTS& state, SignalSpectrum& spectrum,
+    PostEqEditor (APVTS& state, SignalSpectrum& preEqSpectrum,
+                  SignalSpectrum& postEqSpectrum,
                   std::function<double()> sampleRateProvider,
                   std::function<bool()> performanceMode)
-        : state_ (state), spectrum_ (spectrum),
+        : state_ (state), preEqSpectrum_ (preEqSpectrum), postEqSpectrum_ (postEqSpectrum),
           sampleRateProvider_ (std::move (sampleRateProvider)),
           performanceMode_ (std::move (performanceMode)),
           boostKnob_ ("PostEqBoost", "BOOST", " dB", -24.0, 24.0, 0.1, 0.0),
@@ -1982,8 +1983,10 @@ public:
         }
         else
         {
-            spectrum_.update();
-            spectrumRevision_ = spectrum_.getRevision();
+            preEqSpectrum_.update();
+            postEqSpectrum_.update();
+            preEqSpectrumRevision_ = preEqSpectrum_.getRevision();
+            postEqSpectrumRevision_ = postEqSpectrum_.getRevision();
         }
     }
 
@@ -2028,8 +2031,10 @@ public:
         // the message loop has not ticked the timer yet (headless snapshots).
         if (! isPerformanceMode())
         {
-            spectrum_.update();
-            spectrumRevision_ = spectrum_.getRevision();
+            preEqSpectrum_.update();
+            postEqSpectrum_.update();
+            preEqSpectrumRevision_ = preEqSpectrum_.getRevision();
+            postEqSpectrumRevision_ = postEqSpectrum_.getRevision();
         }
     }
 
@@ -2422,11 +2427,17 @@ private:
         if (isPerformanceMode())
             return;
 
-        spectrum_.update();
+        preEqSpectrum_.update();
+        postEqSpectrum_.update();
 
-        if (spectrum_.getRevision() != spectrumRevision_)
+        const auto preRevision = preEqSpectrum_.getRevision();
+        const auto postRevision = postEqSpectrum_.getRevision();
+
+        if (preRevision != preEqSpectrumRevision_
+            || postRevision != postEqSpectrumRevision_)
         {
-            spectrumRevision_ = spectrum_.getRevision();
+            preEqSpectrumRevision_ = preRevision;
+            postEqSpectrumRevision_ = postRevision;
             repaint (plotArea_.getSmallestIntegerContainer().expanded (2));
         }
     }
@@ -2768,39 +2779,31 @@ private:
         return plotArea_.getBottom() - normalized * plotArea_.getHeight();
     }
 
-    /// Live magnitude trace of the audio on the Post EQ output, drawn behind
-    /// the response curve. It is intentionally unlabelled on the dB axis: the
-    /// graph's ±24 dB scale belongs to the EQ response, the trace is a meter.
-    void drawSpectrum (juce::Graphics& g)
+    void drawSpectrumTrace (juce::Graphics& g, const SignalSpectrum& spectrum,
+                            juce::Colour trace, float fillAlpha, float lineAlpha)
     {
-        if (! spectrum_.hasSignal())
+        if (! spectrum.hasSignal())
             return;
 
-        const int numBins = spectrum_.getNumBins();
-        const auto sampleRateHz = spectrum_.getSampleRate();
+        const int numBins = spectrum.getNumBins();
+        const auto sampleRateHz = spectrum.getSampleRate();
 
         if (numBins < 4 || sampleRateHz <= 0.0)
             return;
 
         const auto binHz = sampleRateHz / (double) SignalSpectrum::kFftSize;
         const int columns = juce::jlimit (2, 1600, (int) std::round (plotArea_.getWidth()));
-
-        // Sample the linear FFT bins at each log-spaced pixel column, then
-        // soften the result so low-frequency bins read as a curve instead of
-        // a staircase.
         std::vector<float> levels ((size_t) columns, -100.0f);
 
         for (int column = 0; column < columns; ++column)
         {
             const auto x = plotArea_.getX() + (float) column + 0.5f;
-            const auto frequency = (double) xToFrequency (x);
-            const auto position = frequency / binHz;
-
+            const auto position = (double) xToFrequency (x) / binHz;
             const int lowBin = juce::jlimit (1, numBins - 2, (int) std::floor (position));
-            const auto fraction = (float) juce::jlimit (0.0, 1.0, position - (double) lowBin);
-
-            const auto lowDb = spectrum_.getBinDecibels (lowBin);
-            const auto highDb = spectrum_.getBinDecibels (lowBin + 1);
+            const auto fraction = (float) juce::jlimit (0.0, 1.0,
+                                                         position - (double) lowBin);
+            const auto lowDb = spectrum.getBinDecibels (lowBin);
+            const auto highDb = spectrum.getBinDecibels (lowBin + 1);
             levels[(size_t) column] = lowDb + (highDb - lowDb) * fraction;
         }
 
@@ -2810,61 +2813,69 @@ private:
         for (int column = 0; column < columns; ++column)
         {
             float sum = 0.0f;
-            int count = 0;
 
             for (int offset = -radius; offset <= radius; ++offset)
             {
                 const int index = juce::jlimit (0, columns - 1, column + offset);
                 sum += levels[(size_t) index];
-                ++count;
             }
 
-            smoothed[(size_t) column] = sum / (float) count;
+            smoothed[(size_t) column] = sum / (float) (radius * 2 + 1);
         }
 
         juce::Path curve;
-        bool started = false;
 
         for (int column = 0; column < columns; ++column)
         {
             const auto x = plotArea_.getX() + (float) column + 0.5f;
             const auto y = spectrumDbToY (smoothed[(size_t) column]);
 
-            if (! started)
-            {
+            if (column == 0)
                 curve.startNewSubPath (x, y);
-                started = true;
-            }
             else
-            {
                 curve.lineTo (x, y);
-            }
         }
-
-        if (! started)
-            return;
 
         juce::Path fill (curve);
         fill.lineTo (plotArea_.getRight(), plotArea_.getBottom());
         fill.lineTo (plotArea_.getX(), plotArea_.getBottom());
         fill.closeSubPath();
 
-        const auto trace = juce::Colour (kScreenGlow);
         g.setGradientFill (juce::ColourGradient (
-            trace.withAlpha (cachedBypassed_ ? 0.05f : 0.12f),
-            plotArea_.getX(), plotArea_.getY(),
+            trace.withAlpha (fillAlpha), plotArea_.getX(), plotArea_.getY(),
             trace.withAlpha (0.01f), plotArea_.getX(), plotArea_.getBottom(), false));
         g.fillPath (fill);
-
-        g.setColour (trace.withAlpha (cachedBypassed_ ? 0.20f : 0.45f));
+        g.setColour (trace.withAlpha (lineAlpha));
         g.strokePath (curve, juce::PathStrokeType (1.3f, juce::PathStrokeType::curved,
                                                    juce::PathStrokeType::rounded));
+    }
 
-        auto legend = juce::Rectangle<float> (plotArea_.getRight() - 104.0f,
-                                              plotArea_.getY() + 4.0f, 100.0f, 12.0f);
-        g.setColour (trace.withAlpha (cachedBypassed_ ? 0.25f : 0.55f));
-        g.setFont (baumansFont (8.5f));
-        g.drawText ("POST-EQ SIGNAL", legend, juce::Justification::centredRight);
+    /// Overlay live pre-EQ and post-EQ signal spectra behind the response curve.
+    /// Both traces use the same meter scale; the EQ response keeps its ±24 dB axis.
+    void drawSpectrum (juce::Graphics& g)
+    {
+        const auto preColour = juce::Colour (0xffffb765);
+        const auto postColour = juce::Colour (kScreenGlow);
+        drawSpectrumTrace (g, preEqSpectrum_, preColour, 0.045f, 0.62f);
+        drawSpectrumTrace (g, postEqSpectrum_, postColour,
+                           cachedBypassed_ ? 0.025f : 0.075f,
+                           cachedBypassed_ ? 0.20f : 0.48f);
+
+        auto drawLegend = [&] (const juce::String& text, juce::Colour colour, int row)
+        {
+            auto legend = juce::Rectangle<float> (plotArea_.getRight() - 104.0f,
+                                                  plotArea_.getY() + 4.0f + row * 13.0f,
+                                                  100.0f, 11.0f);
+            g.setColour (colour.withAlpha (0.8f));
+            g.drawLine (legend.getX(), legend.getCentreY(), legend.getX() + 11.0f,
+                        legend.getCentreY(), 1.5f);
+            g.setFont (baumansFont (8.5f));
+            g.drawText (text, legend.withTrimmedLeft (14.0f),
+                        juce::Justification::centredRight);
+        };
+
+        drawLegend ("PRE-EQ", preColour, 0);
+        drawLegend ("POST-EQ", postColour, 1);
     }
 
     void drawCurve (juce::Graphics& g)
@@ -3229,7 +3240,8 @@ private:
 
     //==========================================================================
     APVTS& state_;
-    SignalSpectrum& spectrum_;
+    SignalSpectrum& preEqSpectrum_;
+    SignalSpectrum& postEqSpectrum_;
     std::function<double()> sampleRateProvider_;
     std::function<bool()> performanceMode_;
 
@@ -3274,7 +3286,8 @@ private:
 
     PostAmpEQ::Settings cachedSettings_;
     bool cachedBypassed_ = false;
-    int spectrumRevision_ = 0;
+    int preEqSpectrumRevision_ = 0;
+    int postEqSpectrumRevision_ = 0;
 
     int selectedBand_ = 0;
     Pass selectedPass_ = Pass::None;
@@ -5234,7 +5247,7 @@ void NAMBerryEditor::buildUi()
                                   rackBody, rackAccent))
     {
         auto eq = std::make_unique<PostEqEditor> (
-            state, processor_.getPostEqSpectrum(),
+            state, processor_.getPreEqSpectrum(), processor_.getPostEqSpectrum(),
             [this] { return processor_.getSampleRate(); }, reduced);
         auto* rawEq = eq.get();
         ownedControls_.push_back (std::move (eq));

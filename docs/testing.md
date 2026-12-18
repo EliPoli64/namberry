@@ -142,7 +142,7 @@ The no-argument smoke test uses the dry/effect chain without a NAM model.
 | `--ir-state` | Legacy four-slot IR → `irBlend` migration |
 | `--post-eq` | 8-band boost/cut, per-band types, disabled-band/pass exclusion, HPF/LPF slopes, bypass passthrough, shared response |
 | `--post-eq-state` | v5 three-band → eight-band, v6 curve-type, v21 band-enable and v22 pass-filter migrations |
-| `--spectrum` | 1 kHz tone lands in the right bin at the expected level and decays |
+| `--spectrum` | 1 kHz taps before/after Post EQ land in the right bin; a boosted EQ output measures above the input, then the meter decays |
 | `--dry-center` | Both channels identical when fully dry |
 | `--detector` | Pitch detection across 82.41–440 Hz |
 | `--detected-stage` | Detector → Low Latency pitch stage |

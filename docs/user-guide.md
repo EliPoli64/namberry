@@ -377,7 +377,9 @@ remains for compatibility with existing sessions.
 
 ### Post-EQ
 
-The Post-EQ is a full-width **8-band graphical EQ**.
+The Post-EQ is a full-width **8-band graphical EQ**. The graph overlays the live
+**PRE-EQ** spectrum (the signal entering the EQ) and **POST-EQ** spectrum so you
+can compare the unaltered and processed signals beneath the EQ response curve.
 
 - Drag a node horizontally to change frequency, vertically to change gain.
 - Use the mouse wheel for Q.
@@ -520,8 +522,8 @@ The header **Performance** toggle makes the editor lighter:
 
 - panel hover glows snap instead of animating and their timers stop,
 - decorative section timers stop,
-- the live Post EQ spectrum FFT and its repaints are skipped,
-- the audio-thread spectrum tap is bypassed,
+- both live Post EQ spectrum FFTs and their repaints are skipped,
+- both audio-thread spectrum taps are bypassed,
 - the tuner drops the moving strobe bands.
 
 Audio quality is unchanged. The setting is saved with the plugin state.

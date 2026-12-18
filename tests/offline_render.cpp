@@ -4634,6 +4634,17 @@ int runSpectrumTest()
     processor.setPlayConfigDetails (2, 2, 48000, 512);
     processor.prepareToPlay (48000.0, 512);
 
+    auto& processorParams = processor.getValueTreeState();
+    auto setProcessorParam = [&processorParams] (const char* id, float value)
+    {
+        if (auto* parameter = processorParams.getParameter (id))
+            parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
+    };
+    setProcessorParam ("postEqBypass", 0.0f);
+    setProcessorParam ("postEqBand4On", 1.0f);
+    setProcessorParam ("postEqBand4Freq", 1000.0f);
+    setProcessorParam ("postEqBand4Gain", 9.0f);
+
     juce::MidiBuffer midi;
     double tonePhase = 0.0;
 
@@ -4648,37 +4659,45 @@ int runSpectrumTest()
         }
 
         processor.processBlock (buffer, midi);
+        processor.getPreEqSpectrum().update();
         processor.getPostEqSpectrum().update();
     }
 
-    auto& tap = processor.getPostEqSpectrum();
-    tap.update();
-
-    int tapPeakBin = 1;
-    float tapPeakDb = -200.0f;
-
-    for (int bin = 1; bin < tap.getNumBins(); ++bin)
+    auto getPeak = [] (const namberry::SignalSpectrum& tap)
     {
-        const auto db = tap.getBinDecibels (bin);
+        int tapPeakBin = 1;
+        float tapPeakDb = -200.0f;
 
-        if (db > tapPeakDb)
-        {
-            tapPeakDb = db;
-            tapPeakBin = bin;
-        }
-    }
+        for (int bin = 1; bin < tap.getNumBins(); ++bin)
+            if (const auto db = tap.getBinDecibels (bin); db > tapPeakDb)
+            {
+                tapPeakDb = db;
+                tapPeakBin = bin;
+            }
 
-    const auto tapPeakHz = tap.getBinFrequency (tapPeakBin);
-    const bool tapOk = std::abs (tapPeakHz - (float) toneHz) <= 30.0f
-                       && tapPeakDb > -35.0f && tapPeakDb < -6.0f;
+        return std::pair<float, float> { tap.getBinFrequency (tapPeakBin), tapPeakDb };
+    };
+
+    auto& preTap = processor.getPreEqSpectrum();
+    auto& postTap = processor.getPostEqSpectrum();
+    preTap.update();
+    postTap.update();
+    const auto [preTapHz, preTapDb] = getPeak (preTap);
+    const auto [postTapHz, postTapDb] = getPeak (postTap);
+    const bool preTapOk = std::abs (preTapHz - (float) toneHz) <= 30.0f
+                          && preTapDb > -35.0f && preTapDb < -6.0f;
+    const bool postTapOk = std::abs (postTapHz - (float) toneHz) <= 30.0f
+                           && postTapDb > preTapDb + 2.0f;
 
     std::cout << "peakHz=" << peakHz << " peakDb=" << peakDb
               << " silentDb=" << silentDb
               << " bins=" << spectrum.getNumBins()
-              << " tapHz=" << tapPeakHz << " tapDb=" << tapPeakDb
-              << " " << ((toneOk && silenceOk && tapOk) ? "PASS" : "FAIL") << "\n";
+              << " preEQ=" << preTapHz << "Hz/" << preTapDb << "dB"
+              << " postEQ=" << postTapHz << "Hz/" << postTapDb << "dB"
+              << " " << ((toneOk && silenceOk && preTapOk && postTapOk) ? "PASS" : "FAIL")
+              << "\n";
 
-    return (toneOk && silenceOk && tapOk) ? 0 : 2;
+    return (toneOk && silenceOk && preTapOk && postTapOk) ? 0 : 2;
 }
 
 int runPostEqTest()

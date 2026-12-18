@@ -73,7 +73,7 @@ src/
   clean_boost.cpp           transparent post-pre-EQ gain stage
   wah_effects.cpp           manual/MIDI wah, auto-wah and envelope filter
   post_amp_eq.cpp           eight-band Post-EQ
-  signal_spectrum.cpp       lock-free spectrum tap for the Post EQ graph
+  signal_spectrum.cpp       lock-free pre/post-EQ spectrum taps for the graph
   ir_loader.cpp             two cabinet IRs with Blend and per-slot polarity
   reverb_ir_loader.cpp      two parallel stereo Post FX reverb IRs with L/R Mix, tail Cutoff, per-slot polarity and local wet boost/cut
   modulation_effects.cpp    shared LFO, flanger delay core and phaser

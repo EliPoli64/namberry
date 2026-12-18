@@ -444,11 +444,12 @@ off, so older sessions are unchanged).
 
 **Files:** `src/signal_spectrum.cpp`, `include/namberry/SignalSpectrum.h`
 
-**Purpose:** draw the live post-EQ signal behind the Post EQ curve.
+**Purpose:** draw the live pre-EQ input and post-EQ output spectra beneath the
+Post EQ response curve, allowing direct visual comparison of the EQ's effect.
 
-**Mechanism:** the audio thread copies samples into a lock-free FIFO
-(`pushBlock`). The editor runs the FFT on its timer and reads magnitude bins.
-The processor skips the tap entirely when Performance mode is on.
+**Mechanism:** two taps bracket the Post-Amp EQ. The audio thread copies samples
+into separate lock-free FIFOs (`pushBlock`); the editor runs both FFTs on its
+timer and reads magnitude bins. Performance mode skips both taps and FFTs.
 
 **Rule:** no FFT, allocation or locking on the audio thread.
 

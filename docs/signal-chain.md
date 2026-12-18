@@ -25,8 +25,9 @@ Input (stereo)
   ├─ Pre-Amp EQ                 3-band EQ               boostTabBypass gated
   ├─ Clean Boost                transparent gain        boostTabBypass gated
   ├─ NAM Amp                    first NAM model         own bypass
+  ├─ Pre-EQ spectrum tap        analysis only           skipped in Performance
   ├─ Post-Amp EQ                8-band graphical EQ     own bypass
-  ├─ Spectrum tap               analysis only           skipped in Performance
+  ├─ Post-EQ spectrum tap       analysis only           skipped in Performance
   ├─ IR Loader                  2 IRs + Blend           own bypass
   ├─ Post FX                    chorus/flanger/delay/reverb   postFxBypass gated
   ├─ Reverb IR                  2 parallel stereo IRs   postFxBypass gated
