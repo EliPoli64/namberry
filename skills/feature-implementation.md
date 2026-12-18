@@ -209,7 +209,11 @@ xvfb-run -a -s "-screen 0 1280x800x24" \
   /tmp/opencode/namberry-ui
 ```
 
-Then `./build.sh` for both release formats.
+Then `./build.sh` for both release formats. Before reporting the feature as
+complete, run `./scripts/ci-docker.sh` as the final acceptance gate; it uses the
+repository Dockerfile to build all targets and run the full test, snapshot and
+packaging pipeline. If Docker is unavailable, report that the full gate was not
+run rather than claiming full verification.
 
 ## 9. Report
 

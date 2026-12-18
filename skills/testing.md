@@ -34,6 +34,21 @@ TEST=./build-standalone/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTes
 The no-argument smoke test uses the dry/effect chain without a NAM model. It is
 not enough on its own for DSP or UI changes.
 
+## Final acceptance gate
+
+Before reporting a change as complete, run the complete local CI replica from
+the repository root:
+
+```bash
+./scripts/ci-docker.sh
+```
+
+This uses the repository `Dockerfile` to build every target, run all offline
+modes and the forced Stretch pass, render the UI snapshots, and verify release
+packaging. Targeted modes below are useful during development but do not replace
+this full-suite gate. If Docker is unavailable, state explicitly that the gate
+was not run.
+
 ## Choose modes by change
 
 | Changed | Run |

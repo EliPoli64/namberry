@@ -278,7 +278,8 @@ failure on either platform blocks publishing.
 
 ## Reproduce the Linux CI job locally
 
-`scripts/ci-docker.sh` runs the `build-linux` job in a container built from the
+`scripts/ci-docker.sh` is the final local acceptance gate before reporting a
+change complete. It runs the `build-linux` job in a container built from the
 repository `Dockerfile`, so a push is not the first place the full pipeline
 runs. The image pins Ubuntu 24.04 (the current `ubuntu-latest`), installs the
 same packages and bakes in the same JUCE 8.0.6 / `deps/` checkouts. The

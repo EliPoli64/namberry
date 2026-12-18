@@ -41,8 +41,12 @@ records. `README.md` is the short project overview and quick start;
 5. **Keep the existing DSP architecture and conventions** unless the task
    requires a redesign. Match surrounding code style instead of introducing a
    new framework.
-6. **Build and test before reporting success.** A compile is not enough for
-   DSP or UI changes.
+6. **Run the full local CI Docker gate before accepting or reporting a change
+   as complete.** Run `./scripts/ci-docker.sh` from the repository root; it uses
+   `Dockerfile` to build all targets and run the complete offline suite, the
+   Stretch fallback pass, UI snapshots and packaging checks. Focused tests are
+   useful during iteration but do not replace this gate. If Docker is unavailable,
+   run the relevant tests and clearly report that the full gate was not run.
 7. **Update documentation when behavior, parameters, controls, or build steps
    change.** Update `docs/user-guide.md` for users, `docs/signal-chain.md` for
    routing, `docs/parameters.md` for state, and `docs/dsp-modules.md` for DSP.
@@ -239,6 +243,21 @@ Fixture/diagnostic-only modes:
 
 Tests print `PASS`/`FAIL` and return a nonzero exit code on failure. Do not
 ignore a failing mode because another mode passes.
+
+### Full local acceptance gate
+
+Before accepting a code change or reporting it complete, run the complete local
+CI replica:
+
+```bash
+./scripts/ci-docker.sh
+```
+
+This builds all targets with the repository `Dockerfile`, runs every offline DSP
+mode and the forced Stretch pass, renders the UI snapshots, and checks release
+packaging. Focused tests above are for faster iteration, not a substitute. If
+Docker cannot run, report that limitation and do not claim the full acceptance
+gate passed.
 
 ### Full processor test with a model
 
