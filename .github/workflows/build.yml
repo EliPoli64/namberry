@@ -1,10 +1,9 @@
 name: Build, test and release
 
 # Builds, tests and packages NAMBerry on Linux, Windows and macOS on every
-# branch push. Pushes to the mainline branch (master, or main if it exists)
-# refresh the rolling stable release tagged `latest`. Pushes to any other
-# branch refresh the rolling beta release tagged `beta`. A release waits for
-# all three platforms and publishes the combined assets.
+# branch push. After all platform jobs pass, one release is published per push:
+# `master` updates the stable `latest` release; every other branch updates the
+# `beta` prerelease. Manual dispatch builds and tests without publishing.
 on:
   push:
     branches: ['**']
@@ -308,19 +307,18 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  release-stable:
-    name: Publish stable release
+  release:
+    name: Publish ${{ github.ref == 'refs/heads/master' && 'stable' || 'beta' }} release
     needs: [build-linux, build-portability]
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
+    if: github.event_name == 'push'
     permissions:
       contents: write
     concurrency:
-      group: release-stable
+      group: release-${{ github.ref == 'refs/heads/master' && 'stable' || 'beta' }}
       cancel-in-progress: false
 
     steps:
-      # All three platform jobs must be green before anything is published.
       - name: Download release assets
         uses: actions/download-artifact@v4
         with:
@@ -335,85 +333,21 @@ jobs:
           sha256sum ./*.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - name: Publish rolling stable release
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: NAMBerry stable (${{ github.ref_name }})
-          make_latest: true
-          prerelease: false
+          tag_name: ${{ github.ref == 'refs/heads/master' && 'latest' || 'beta' }}
+          name: NAMBerry ${{ github.ref == 'refs/heads/master' && 'stable' || 'beta' }} (${{ github.ref_name }})
+          make_latest: ${{ github.ref == 'refs/heads/master' }}
+          prerelease: ${{ github.ref != 'refs/heads/master' }}
           fail_on_unmatched_files: true
           body: |
-            Stable build from `${{ github.ref_name }}` for Linux, Windows and macOS.
+            ${{ github.ref == 'refs/heads/master' && 'Stable' || 'Beta' }} build from `${{ github.ref_name }}` for Linux, Windows and macOS.
 
             - Commit: [`${{ github.sha }}`](https://github.com/${{ github.repository }}/commit/${{ github.sha }})
             - Workflow run: [${{ github.run_number }}](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
 
-            Assets:
-            - `NAMberry-linux-standalone.zip` — Standalone application (unzip, then `chmod +x NAMberry` if needed)
-            - `NAMberry-linux-vst3.zip` — `NAMberry.vst3` bundle (copy into `~/.vst3`)
-            - `NAMberry-windows-standalone.zip` — `NAMberry.exe` (unzip and run)
-            - `NAMberry-windows-vst3.zip` — `NAMberry.vst3` bundle (copy into `C:\Program Files\Common Files\VST3`)
-            - `NAMberry-macos-standalone.zip` — Universal (`arm64`/`x86_64`) `NAMberry.app`
-            - `NAMberry-macos-vst3.zip` — Universal `NAMberry.vst3` bundle (copy into `~/Library/Audio/Plug-Ins/VST3`)
-            - `SHA256SUMS.txt` — checksums
+            Assets include Linux, Windows and macOS standalone and VST3 packages, plus `SHA256SUMS.txt`.
 
-            The macOS builds are ad-hoc signed but not notarised: on first launch,
-            right-click `NAMberry.app` and choose Open. The Windows builds are
-            unsigned, so SmartScreen may warn.
-          files: dist/*
-
-  release-beta:
-    name: Publish beta release
-    needs: [build-linux, build-portability]
-    runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref != 'refs/heads/master' && github.ref != 'refs/heads/main'
-    permissions:
-      contents: write
-    concurrency:
-      group: release-beta
-      cancel-in-progress: false
-
-    steps:
-      # All three platform jobs must be green before anything is published.
-      - name: Download release assets
-        uses: actions/download-artifact@v4
-        with:
-          pattern: release-assets-*
-          path: dist
-          merge-multiple: true
-
-      - name: Generate checksums
-        run: |
-          set -euo pipefail
-          cd dist
-          sha256sum ./*.zip > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-
-      - name: Publish rolling beta release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: beta
-          name: NAMBerry beta (${{ github.ref_name }})
-          make_latest: false
-          prerelease: true
-          fail_on_unmatched_files: true
-          body: |
-            Beta build from `${{ github.ref_name }}` for Linux, Windows and macOS.
-
-            - Commit: [`${{ github.sha }}`](https://github.com/${{ github.repository }}/commit/${{ github.sha }})
-            - Workflow run: [${{ github.run_number }}](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
-
-            Assets:
-            - `NAMberry-linux-standalone.zip` — Standalone application (unzip, then `chmod +x NAMberry` if needed)
-            - `NAMberry-linux-vst3.zip` — `NAMberry.vst3` bundle (copy into `~/.vst3`)
-            - `NAMberry-windows-standalone.zip` — `NAMberry.exe` (unzip and run)
-            - `NAMberry-windows-vst3.zip` — `NAMberry.vst3` bundle (copy into `C:\Program Files\Common Files\VST3`)
-            - `NAMberry-macos-standalone.zip` — Universal (`arm64`/`x86_64`) `NAMberry.app`
-            - `NAMberry-macos-vst3.zip` — Universal `NAMberry.vst3` bundle (copy into `~/Library/Audio/Plug-Ins/VST3`)
-            - `SHA256SUMS.txt` — checksums
-
-            The macOS builds are ad-hoc signed but not notarised: on first launch,
-            right-click `NAMberry.app` and choose Open. The Windows builds are
-            unsigned, so SmartScreen may warn.
+            The macOS builds are ad-hoc signed but not notarised. The Windows builds are unsigned, so SmartScreen may warn.
           files: dist/*

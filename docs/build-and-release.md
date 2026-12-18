@@ -93,9 +93,8 @@ Matrix over `windows-latest` and `macos-latest`, `fail-fast: false`, with a
   `NAMberry-macos-standalone.zip` / `NAMberry-macos-vst3.zip`,
 - upload them as `release-assets-Windows` and `release-assets-macOS`.
 
-Both legs gate the releases: `release-stable` and `release-beta` depend on
-`build-linux` and `build-portability`, so a failing Windows or macOS build stops
-the publish.
+The single `release` job depends on `build-linux` and `build-portability`, so a
+failing Windows or macOS build stops publishing.
 
 ---
 
@@ -103,10 +102,12 @@ the publish.
 
 | Branch | Release tag | `make_latest` | Prerelease |
 |---|---|---|---|
-| `master` or `main` | `latest` | true | false |
-| Any other branch (e.g. `dev`) | `beta` | false | true |
+| `master` | `latest` | true | false |
+| Any other branch (e.g. `dev` or `main`) | `beta` | false | true |
 
-Both releases are rebuilt **in place**, so download URLs stay stable.
+Exactly one release is published per branch push after all platform jobs pass.
+Each channel is rebuilt **in place**, so download URLs stay stable. Manual
+workflow dispatches build and test but do not publish.
 
 Assets (one set per platform, published together):
 
