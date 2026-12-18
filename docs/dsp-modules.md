@@ -84,7 +84,7 @@ bypass. Starts bypassed.
   present. Used by **Quality**. Real-time, formant-aware, well under 1 cent
   error in tests.
 - **Signalsmith Stretch** — self-contained Quality fallback. 100 ms STFT block
-  with a 5 ms hop.
+  with a 4 ms hop to improve pitch accuracy across sample rates.
 
 All engines use fixed-size input/output buffers and fixed internal chunk sizes,
 so host block-size and sample-rate changes cannot reallocate or corrupt state.

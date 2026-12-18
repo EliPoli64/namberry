@@ -174,8 +174,9 @@ Quality engine only; the Low Latency splice engine is a time-domain resampler.
 **Accuracy**
 
 Quality mode with Rubber Band is studio-grade (well under 1 cent in the tests).
-The Stretch fallback is roughly ±13 cents across the guitar range. Low Latency
-tracks the full guitar down to 55 Hz to well under 1 cent on low notes, with the
+The Stretch fallback uses a 4 ms analysis hop and is roughly ±13 cents across
+the guitar range. Low Latency tracks the full guitar down to 55 Hz to well under
+1 cent on low notes, with the
 tightest accuracy on the higher strings. It detects the separate partials of a
 chord and keeps a triad's shifted notes dominant; notes below 55 Hz (8-string
 F#, for example) fall outside the window, so use Quality for those. Quality

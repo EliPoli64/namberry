@@ -288,7 +288,7 @@ public:
             ? 0.100f
             : 0.050f;
         const float hopSeconds = quality == PitchShifter::QualityMode::quality
-            ? 0.005f
+            ? 0.004f
             : 0.003f;
 
         const int blockSamples = std::max (256, static_cast<int> (sr * blockSeconds));
