@@ -215,12 +215,12 @@ int runPitchTest()
         }
 
         const bool inactiveAgain = latencyCapo.getReportedLatencySamples() == 0;
-        // The splice window is sized to hold a whole input period down to 55 Hz
-        // (Drop A / 7-string low B) plus the chord drift guard, so Low Latency
-        // reports roughly 23 ms. It stays far below the Quality engines.
+        // The splice window holds a whole input period down to 41 Hz plus its
+        // crossfade guard, so Low Latency reports roughly 29 ms and remains well
+        // below the Quality engines.
         const bool lowLatencyIsFast =
             latencyCapo.getLatencySamples() > 0
-            && latencyCapo.getLatencySamples() <= static_cast<int> (0.025 * sampleRate);
+            && latencyCapo.getLatencySamples() <= static_cast<int> (0.032 * sampleRate);
         const bool latencyPassed = startsInactive && immediateDry
                                 && activeReportsLatency && inactiveAgain
                                 && lowLatencyIsFast;
@@ -350,7 +350,8 @@ int runPitchLowNoteTest()
         { 82.41, -12 },
         { 110.0,  -5 },
         { 73.42, -12 },   // Drop D low string
-        { 55.0,  -12 }    // Drop A / 7-string low B: bottom of the splice window
+        { 55.0,  -12 },   // Drop A / 7-string low B
+        { 41.2,  -12 }    // 8-string low E: bottom of the splice window
     };
 
     bool allPassed = true;
@@ -643,6 +644,71 @@ int runPitchChordTest()
                   << " dominant=" << dominantNotes << "/" << chord.notes.size()
                   << " weakest=" << weakestRatio
                   << " " << (chordPassed ? "PASS" : "FAIL") << "\n";
+    }
+
+    // Exercise repeated pluck-like attacks so the transient-weighted splice
+    // search is tested independently of the steady-state chord measurements.
+    {
+        namberry::DigitalCapo capo;
+        juce::dsp::ProcessSpec spec;
+        spec.sampleRate = sampleRate;
+        spec.maximumBlockSize = blockSize;
+        spec.numChannels = 2;
+        capo.prepare (spec);
+        capo.setSemitones (5.0f);
+        capo.setMix (1.0f);
+        capo.setBypass (false);
+
+        juce::AudioBuffer<float> buffer (2, blockSize);
+        juce::MidiBuffer midi;
+        std::array<double, 3> phases { 0.0, 0.0, 0.0 };
+        const std::array<float, 3> notes { 55.0f, 82.41f, 110.0f };
+        double outputEnergy = 0.0;
+        float peak = 0.0f;
+        bool finite = true;
+        long long produced = 0;
+        const int attackPeriod = static_cast<int> (sampleRate * 0.30);
+
+        for (int block = 0; block < static_cast<int> (2.0 * sampleRate / blockSize); ++block)
+        {
+            for (int i = 0; i < blockSize; ++i, ++produced)
+            {
+                double summed = 0.0;
+
+                for (size_t n = 0; n < notes.size(); ++n)
+                {
+                    summed += std::sin (phases[n]) + 0.5 * std::sin (2.0 * phases[n]);
+                    phases[n] += 2.0 * juce::MathConstants<double>::pi
+                               * notes[n] / sampleRate;
+                }
+
+                const int sinceAttack = static_cast<int> (produced % attackPeriod);
+                const double envelope = 0.18 + 0.82 * std::exp (
+                    -static_cast<double> (sinceAttack) / (0.025 * sampleRate));
+                const float value = 0.04f * static_cast<float> (summed * envelope);
+                buffer.setSample (0, i, value);
+                buffer.setSample (1, i, value);
+            }
+
+            capo.processBlock (buffer, midi);
+
+            for (int i = 0; i < blockSize; ++i)
+            {
+                const float value = buffer.getSample (0, i);
+                finite = finite && std::isfinite (value);
+                peak = std::max (peak, std::abs (value));
+
+                if (produced > capo.getLatencySamples() + sampleRate / 4)
+                    outputEnergy += static_cast<double> (value) * value;
+            }
+        }
+
+        const bool transientPassed = finite && peak > 0.005f && peak < 0.8f
+                                  && outputEnergy > 1.0;
+        allPassed = allPassed && transientPassed;
+        std::cout << "pitch transient attacks: finite=" << finite
+                  << " peak=" << peak << " energy=" << outputEnergy
+                  << " " << (transientPassed ? "PASS" : "FAIL") << "\n";
     }
 
     std::cout << (allPassed ? "PASS" : "FAIL") << "\n";

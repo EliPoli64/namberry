@@ -59,6 +59,9 @@ It builds `Dockerfile` (Ubuntu 24.04 plus the workflow's packages and pinned
 dependencies), replays `build-linux` step for step, verifies the artefacts,
 then removes the container. `--keep` preserves the log and artefacts, `--shell`
 opens the image, and `--purge` removes the image, cache volume and leftovers.
+The container runs `scripts/ci-docker-run.sh` from the working tree, the image
+is rebuilt when the `Dockerfile` changes, and the driver fails the run if the
+container executed a different number of test modes than the working tree lists.
 See [Testing](testing.md#reproduce-the-linux-ci-job-locally).
 
 ### `build-linux`

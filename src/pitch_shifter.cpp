@@ -373,27 +373,28 @@ private:
 // work at a few milliseconds. This engine instead plays the input back at the
 // transposition ratio with two short read heads and jumps a head back to the
 // other end of a delay line whenever it reaches a boundary. The jump is hidden
-// by a short equal-power crossfade. An 80 ms input history feeds an
-// autocorrelation tracker; the detected period places the splice on the nearest
-// whole-period jump and a cumulative phase-error search picks the jump that
-// keeps the output phase locked. The tracker never adds latency.
+// by a short equal-power crossfade. An 80 ms input history feeds period and
+// chord analysis. At each splice, a bounded normalized cross-correlation search
+// matches outgoing and incoming waveform windows; period-phase scoring remains
+// a stabilizing term when the composite chord has several plausible matches.
+// Transient samples get extra weight so a splice is less likely to smear a pick
+// attack. Analysis never adds latency.
 //
 // The delay window is sized so a whole input period down to kLowestSpliceHz
-// always fits inside a single jump, including the drift room the chord
-// crossfade needs at the worst-case ratio. That is what keeps low strings
-// (drop tunings, 7-string low B) phase-locked instead of letting them fall back
-// to a least-bad splice that beats against the original.
+// always fits inside one jump, including crossfade drift room at the worst-case
+// ratio. The fixed delay keeps host latency and dry alignment independent of
+// the currently detected note.
 //
 // The whole wet signal stays inside [minDelay, maxDelay] behind the write head,
 // so the reported latency is the maximum delay and the dry path can be aligned
 // with a plain fixed delay.
 //==============================================================================
 // Lowest input fundamental the splice window can cover with a whole-period
-// jump, plus the guard band the chord crossfade needs to drift through while
-// the jump happens. Together they set the fixed reported latency of the Low
-// Latency engine (~23 ms at any sample rate).
-constexpr double kLowestSpliceHz = 55.0;        // Drop A / 7-string low B
-constexpr double kSpliceGuardSeconds = 0.0045;  // chord fade + drift + margin
+// jump, plus the guard band the crossfade needs for drift and search margin.
+// This sets a fixed ~29 ms Low Latency budget at every sample rate.
+constexpr double kLowestSpliceHz = 41.0;        // 8-string low E
+constexpr double kSpliceGuardSeconds = 0.0045;  // crossfade drift + margin
+constexpr int kCorrelationPoints = 32;
 
 class SpliceEngine final : public PitchEngine
 {
@@ -404,6 +405,9 @@ public:
         numChannels_ = std::min (8, std::max (1, static_cast<int> (spec.numChannels)));
         maxBlockSize_ = std::max (1, static_cast<int> (spec.maximumBlockSize));
         sampleRate_ = spec.sampleRate;
+        fastRelease_ = static_cast<float> (std::exp (-1.0 / (0.002 * sampleRate_)));
+        slowFollow_ = static_cast<float> (1.0 - std::exp (-1.0 / (0.012 * sampleRate_)));
+        transientDecay_ = fastRelease_;
 
         maxDelay_ = std::max (16, static_cast<int> (std::lround (
             (1.0 / kLowestSpliceHz + kSpliceGuardSeconds) * sampleRate_)));
@@ -455,7 +459,7 @@ public:
         pitchMaxLag_ = std::max (
             pitchMinLag_ + 2,
             std::min (pitchAnalysisSize_ / (2 * pitchDecimation_),
-                      static_cast<int> (std::lround (srDec / 50.0))));
+                      static_cast<int> (std::lround (srDec / 35.0))));
 
         capacity_ = 1;
 
@@ -466,6 +470,8 @@ public:
 
         ring_.assign (static_cast<size_t> (numChannels_),
                       std::vector<float> (static_cast<size_t> (capacity_), 0.0f));
+        monoRing_.assign (static_cast<size_t> (capacity_), 0.0f);
+        transientMask_.assign (static_cast<size_t> (capacity_), 0.0f);
 
         analysis_.assign (static_cast<size_t> (pitchAnalysisSize_), 0.0f);
         pitchScratch_.assign (
@@ -490,7 +496,13 @@ public:
         for (auto& channel : ring_)
             std::fill (channel.begin(), channel.end(), 0.0f);
 
+        std::fill (monoRing_.begin(), monoRing_.end(), 0.0f);
+        std::fill (transientMask_.begin(), transientMask_.end(), 0.0f);
         writePos_ = 0;
+        fastEnvelope_ = 0.0f;
+        slowEnvelope_ = 0.0f;
+        transientWeight_ = 0.0f;
+        transientHoldoff_ = 0;
 
         std::fill (analysis_.begin(), analysis_.end(), 0.0f);
         analysisWrite_ = 0;
@@ -559,19 +571,24 @@ public:
 
         for (int i = 0; i < numSamples; ++i)
         {
-            for (int ch = 0; ch < numChannels_; ++ch)
-                ring_[static_cast<size_t> (ch)][static_cast<size_t> (writePos_)] =
-                    input[static_cast<size_t> (ch)][i];
-
-            writePos_ = (writePos_ + 1) & mask_;
-
             float mono = 0.0f;
 
             for (int ch = 0; ch < numChannels_; ++ch)
                 mono += input[static_cast<size_t> (ch)][i];
 
-            analysis_[static_cast<size_t> (analysisWrite_)] =
-                mono / static_cast<float> (numChannels_);
+            mono /= static_cast<float> (numChannels_);
+            const bool transient = detectTransient (mono);
+            transientWeight_ = transient ? 1.0f : transientWeight_ * transientDecay_;
+
+            for (int ch = 0; ch < numChannels_; ++ch)
+                ring_[static_cast<size_t> (ch)][static_cast<size_t> (writePos_)] =
+                    input[static_cast<size_t> (ch)][i];
+
+            monoRing_[static_cast<size_t> (writePos_)] = mono;
+            transientMask_[static_cast<size_t> (writePos_)] = transientWeight_;
+            writePos_ = (writePos_ + 1) & mask_;
+
+            analysis_[static_cast<size_t> (analysisWrite_)] = mono;
             analysisWrite_ = (analysisWrite_ + 1) % pitchAnalysisSize_;
 
             if (analysisFilled_ < pitchAnalysisSize_)
@@ -651,6 +668,24 @@ public:
     const char* getName() const noexcept override { return "Splice"; }
 
 private:
+    bool detectTransient (float mono)
+    {
+        const float magnitude = std::abs (mono);
+        fastEnvelope_ = std::max (magnitude, fastEnvelope_ * fastRelease_);
+        slowEnvelope_ += slowFollow_ * (magnitude - slowEnvelope_);
+
+        if (transientHoldoff_ > 0)
+            --transientHoldoff_;
+
+        const bool transient = transientHoldoff_ == 0
+            && fastEnvelope_ > std::max (0.008f, slowEnvelope_ * 2.2f);
+
+        if (transient)
+            transientHoldoff_ = std::max (1, static_cast<int> (0.006 * sampleRate_));
+
+        return transient;
+    }
+
     void clampDelay (int head)
     {
         // The scheduling triggers before the hard bounds, so this is only a
@@ -661,10 +696,8 @@ private:
                                          headDelay_[head]);
     }
 
-    float readHermite (int channel, double delay) const
+    float readHermiteFrom (const std::vector<float>& buffer, double position) const
     {
-        const auto& buffer = ring_[static_cast<size_t> (channel)];
-        const double position = static_cast<double> (writePos_) - delay;
         const double base = std::floor (position);
         const int index = static_cast<int> (base);
         const float fraction = static_cast<float> (position - base);
@@ -687,6 +720,66 @@ private:
         return ((c3 * fraction + c2) * fraction + c1) * fraction + c0;
     }
 
+    float readHermite (int channel, double delay) const
+    {
+        return readHermiteFrom (ring_[static_cast<size_t> (channel)],
+                                static_cast<double> (writePos_) - delay);
+    }
+
+    float readTransientWeight (double position) const
+    {
+        const int index = static_cast<int> (std::floor (position + 0.5));
+        return transientMask_[static_cast<size_t> ((index + capacity_) & mask_)];
+    }
+
+    // Compares what the outgoing and incoming heads can already see: a window
+    // that ends at the current read position and extends backwards at the
+    // playback ratio. The later part of the fade reads audio that has not been
+    // written yet, so it cannot be scored when the splice is chosen. Transient
+    // weights bias the match away from windows containing a recent pick attack.
+    double waveformCorrelation (double fromDelay, double toDelay) const
+    {
+        const int points = std::min (kCorrelationPoints, std::max (4, fadeLength_));
+        double sumA = 0.0;
+        double sumB = 0.0;
+        double sumAA = 0.0;
+        double sumBB = 0.0;
+        double sumAB = 0.0;
+        double weightSum = 0.0;
+
+        for (int point = 0; point < points; ++point)
+        {
+            const int offset = points > 1
+                ? point * (fadeLength_ - 1) / (points - 1)
+                : 0;
+            const double positionA = static_cast<double> (writePos_)
+                                   - fromDelay - ratio_ * offset;
+            const double positionB = static_cast<double> (writePos_)
+                                   - toDelay - ratio_ * offset;
+            const double weight = 1.0 + 3.0 * std::max (
+                readTransientWeight (positionA), readTransientWeight (positionB));
+            const double a = readHermiteFrom (monoRing_, positionA);
+            const double b = readHermiteFrom (monoRing_, positionB);
+
+            sumA += weight * a;
+            sumB += weight * b;
+            sumAA += weight * a * a;
+            sumBB += weight * b * b;
+            sumAB += weight * a * b;
+            weightSum += weight;
+        }
+
+        if (weightSum <= 0.0)
+            return 0.0;
+
+        const double covariance = sumAB - sumA * sumB / weightSum;
+        const double varianceA = std::max (0.0, sumAA - sumA * sumA / weightSum);
+        const double varianceB = std::max (0.0, sumBB - sumB * sumB / weightSum);
+        const double norm = std::sqrt (varianceA * varianceB);
+
+        return norm > 1.0e-12 ? juce::jlimit (-1.0, 1.0, covariance / norm) : 0.0;
+    }
+
     static double wrapToPi (double phase)
     {
         const double twoPi = 2.0 * juce::MathConstants<double>::pi;
@@ -703,93 +796,108 @@ private:
         const int other = 1 - activeHead_;
         const int lowJump = juce::jlimit (0, jumpRoom, minJump);
         const double twoPi = 2.0 * juce::MathConstants<double>::pi;
-
-        // With several non-harmonic periods there is no exact splice. Dithering
-        // the phase target keeps the residual error from locking into a
-        // coherent ghost of the original chord.
-        const double dither = fundamentalCount_ >= 2
-            ? (static_cast<double> (random_.nextFloat()) * 2.0 - 1.0) * 1.0
-            : 0.0;
+        const double oldDelay = headDelay_[activeHead_];
 
         int bestJump = jumpRoom;
         bool bestInvert = false;
         double bestScore = 1.0e9;
-
         double longestPeriod = 0.0;
 
         for (int p = 0; p < periodCount_; ++p)
             longestPeriod = std::max (longestPeriod, periods_[static_cast<size_t> (p)]);
 
-        if (periodCount_ > 0 && jumpRoom > lowJump)
+        // Inversion remains a last resort when the delay window cannot hold the
+        // longest tracked period. It avoids inverting a waveform that can match
+        // directly, which would otherwise create a cancellation dip mid-fade.
+        const bool allowInversion = periodCount_ > 0
+                                 && longestPeriod > static_cast<double> (jumpRoom);
+
+        const auto phaseCost = [&] (int jump, bool invert)
         {
-            // Inversion is a half-period correction. Use it only when no
-            // whole-period jump fits the window, so it never colours notes that
-            // can align directly (an inverted splice cancels at the middle of
-            // the equal-power crossfade).
-            const bool allowInversion =
-                longestPeriod > static_cast<double> (jumpRoom);
+            double weightedError = 0.0;
+            double weightSum = 0.0;
 
-            for (int jump = lowJump; jump <= jumpRoom; ++jump)
+            for (int p = 0; p < periodCount_; ++p)
             {
-                // Prefer the largest jump on a tie: it keeps the incoming head
-                // away from the boundary and reduces the splice rate.
-                const double tieBreak = 1.0e-3
-                    * static_cast<double> (jumpRoom - jump)
-                    / static_cast<double> (jumpRoom + 1);
+                const double period = periods_[static_cast<size_t> (p)];
 
-                double weightedError = 0.0;
-                double weightedInverted = 0.0;
-                double weightSum = 0.0;
+                if (period <= 4.0)
+                    continue;
 
-                for (int p = 0; p < periodCount_; ++p)
+                const double phase = phaseErrors_[static_cast<size_t> (p)]
+                    - twoPi * static_cast<double> (jump) / period
+                    + (invert ? juce::MathConstants<double>::pi : 0.0);
+                const double error = wrapToPi (phase);
+                const double weight = periodWeights_[static_cast<size_t> (p)];
+                weightedError += weight * error * error;
+                weightSum += weight;
+            }
+
+            return weightSum > 0.0
+                ? weightedError / (weightSum * juce::MathConstants<double>::pi
+                                   * juce::MathConstants<double>::pi)
+                : -1.0;
+        };
+
+        const auto considerJump = [&] (int jump)
+        {
+            jump = juce::jlimit (lowJump, jumpRoom, jump);
+            const double newDelay = juce::jlimit (
+                static_cast<double> (minDelay_), static_cast<double> (maxDelay_),
+                hitLow ? oldDelay + static_cast<double> (jump)
+                       : oldDelay - static_cast<double> (jump));
+            const double correlation = waveformCorrelation (oldDelay, newDelay);
+            const double waveformError = 0.5 * (1.0 - correlation);
+            const double phase = phaseCost (jump, false);
+            const double phaseWeight = phase >= 0.0 ? 0.28 : 0.0;
+            const double tieBreak = 1.0e-3
+                * static_cast<double> (jumpRoom - jump)
+                / static_cast<double> (jumpRoom + 1);
+            const double direct = (1.0 - phaseWeight) * waveformError
+                                + phaseWeight * phase + tieBreak;
+
+            if (direct < bestScore)
+            {
+                bestScore = direct;
+                bestJump = jump;
+                bestInvert = false;
+            }
+
+            if (allowInversion)
+            {
+                const double invertedPhase = phaseCost (jump, true);
+                const double invertedError = 0.5 * (1.0 + correlation);
+                const double inverted = (1.0 - phaseWeight) * invertedError
+                                      + phaseWeight * invertedPhase
+                                      + tieBreak + 1.0e-6;
+
+                if (inverted < bestScore)
                 {
-                    const double period = periods_[static_cast<size_t> (p)];
-
-                    if (period <= 4.0)
-                        continue;
-
-                    const double weight = periodWeights_[static_cast<size_t> (p)];
-                    const double phase = phaseErrors_[static_cast<size_t> (p)]
-                        + dither
-                        - twoPi * static_cast<double> (jump) / period;
-
-                    weightedError += weight * wrapToPi (phase) * wrapToPi (phase);
-                    weightedInverted += weight
-                        * wrapToPi (phase + juce::MathConstants<double>::pi)
-                        * wrapToPi (phase + juce::MathConstants<double>::pi);
-                    weightSum += weight;
-                }
-
-                const double direct = (weightSum > 0.0 ? weightedError / weightSum : 0.0)
-                                    + tieBreak;
-
-                if (direct < bestScore)
-                {
-                    bestScore = direct;
+                    bestScore = inverted;
                     bestJump = jump;
-                    bestInvert = false;
-                }
-
-                if (allowInversion)
-                {
-                    const double inverted = (weightSum > 0.0
-                                                 ? weightedInverted / weightSum
-                                                 : 0.0)
-                                          + tieBreak + 1.0e-6;
-
-                    if (inverted < bestScore)
-                    {
-                        bestScore = inverted;
-                        bestJump = jump;
-                        bestInvert = true;
-                    }
+                    bestInvert = true;
                 }
             }
-        }
-        else
-        {
-            bestJump = jumpRoom;
-        }
+        };
+
+        // Correlation is more expensive than the phase estimate. Coarsely scan
+        // the legal range, then test every sample around the best candidate so
+        // the audio-thread work is bounded even at 96 kHz and large ratios.
+        const int candidateRange = jumpRoom - lowJump;
+        const int stride = std::max (1, (candidateRange + 127) / 128);
+
+        for (int jump = lowJump; jump <= jumpRoom; jump += stride)
+            considerJump (jump);
+
+        if ((jumpRoom - lowJump) % stride != 0)
+            considerJump (jumpRoom);
+
+        const int coarseBest = bestJump;
+        const int refineLow = std::max (lowJump, coarseBest - stride);
+        const int refineHigh = std::min (jumpRoom, coarseBest + stride);
+
+        for (int jump = refineLow; jump <= refineHigh; ++jump)
+            considerJump (jump);
 
         bestJump = juce::jlimit (lowJump, jumpRoom, bestJump);
 
@@ -813,14 +921,10 @@ private:
             phaseErrors_.fill (0.0);
         }
 
-        const double oldDelay = headDelay_[activeHead_];
-        double newDelay = hitLow
-            ? oldDelay + static_cast<double> (bestJump)
-            : oldDelay - static_cast<double> (bestJump);
-
-        newDelay = juce::jlimit (static_cast<double> (minDelay_),
-                                 static_cast<double> (maxDelay_),
-                                 newDelay);
+        const double newDelay = juce::jlimit (
+            static_cast<double> (minDelay_), static_cast<double> (maxDelay_),
+            hitLow ? oldDelay + static_cast<double> (bestJump)
+                   : oldDelay - static_cast<double> (bestJump));
 
         headDelay_[other] = newDelay;
         fadeFrom_ = activeHead_;
@@ -1170,7 +1274,16 @@ private:
     int capacity_ = 2048;
     int mask_ = 2047;
     std::vector<std::vector<float>> ring_;
+    std::vector<float> monoRing_;
+    std::vector<float> transientMask_;
     int writePos_ = 0;
+    float fastEnvelope_ = 0.0f;
+    float slowEnvelope_ = 0.0f;
+    float transientWeight_ = 0.0f;
+    float fastRelease_ = 0.0f;
+    float slowFollow_ = 0.0f;
+    float transientDecay_ = 0.0f;
+    int transientHoldoff_ = 0;
 
     float semitones_ = 0.0f;
     double ratio_ = 1.0;
@@ -1212,7 +1325,6 @@ private:
     int periodHistoryIndex_ = 0;
     double periodSamples_ = 0.0;
     static constexpr int kMaxPeriods = 4;
-    juce::Random random_ { 0x51ced };
     std::array<double, kMaxPeriods> periods_ {};
     std::array<float, kMaxPeriods> periodWeights_ {};
     std::array<double, kMaxPeriods> phaseErrors_ {};

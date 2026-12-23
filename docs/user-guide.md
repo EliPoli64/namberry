@@ -158,11 +158,11 @@ dry path is always mono-centred.
 
 **Quality modes**
 
-- **Low Latency** uses a ~23 ms splice engine: it tracks the note period and
-  places splices on whole-period boundaries. Its delay window holds a complete
-  input period down to 55 Hz, so standard tuning, Drop D and Drop A / 7-string
-  low B all splice on a real period boundary instead of a least-bad jump. It is
-  accurate to well under 1 cent on clean low notes in the offline tests.
+- **Low Latency** uses a ~29 ms transient-aware splice engine. It combines
+  tracked note periods with bounded waveform correlation when choosing each
+  splice, and weights recent pick attacks more strongly. Its fixed delay window
+  holds a complete input period down to 41 Hz (E1), including crossfade margin.
+  It measures well under 1 cent on steady low notes in the offline tests.
 - **Quality** uses a longer phase-vocoder engine for more stable dense chords,
   at a much higher latency.
 
@@ -173,14 +173,13 @@ Quality engine only; the Low Latency splice engine is a time-domain resampler.
 
 **Accuracy**
 
-Quality mode with Rubber Band is studio-grade (well under 1 cent in the tests).
-The Stretch fallback uses a 4 ms analysis hop and is roughly ±13 cents across
-the guitar range. Low Latency tracks the full guitar down to 55 Hz to well under
-1 cent on low notes, with the
-tightest accuracy on the higher strings. It detects the separate partials of a
-chord and keeps a triad's shifted notes dominant; notes below 55 Hz (8-string
-F#, for example) fall outside the window, so use Quality for those. Quality
-remains the reference for dense chords.
+Quality mode with Rubber Band is well under 1 cent in the tests. The Stretch
+fallback uses a 4 ms analysis hop and is roughly ±13 cents across the guitar
+range. Low Latency measures well under 1 cent on steady low notes down to 41 Hz
+in the offline tests. Its correlation search and transient weighting improve
+splice selection on mixed chords, but the engine still shifts the composite
+waveform rather than independently separating each note. Use Quality for dense
+chords or notes below 41 Hz.
 
 ---
 
@@ -611,7 +610,7 @@ the path remains in the settings for when it returns.
 - **Pitch latency is reported only while pitch shifting is active.** Bypassed,
   0-semitone or 0 % mix states report 0 ms and pass the dry signal immediately;
   the host latency changes when the pitch stage is toggled. Low Latency reports
-  about 23 ms; Quality reports a longer measured latency.
+  about 29 ms; Quality reports a longer measured latency.
 - **Tone Match applies to Quality mode only.** The Low Latency splice engine is
   a time-domain resampler and has no formant control.
 - The **Standalone app** does not apply host-style plugin delay compensation;

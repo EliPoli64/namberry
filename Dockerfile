@@ -8,7 +8,9 @@
 # scripts/ci-docker-run.sh, which is this image's entry point and runs offline.
 #
 # Driver: ./scripts/ci-docker.sh (builds the image, runs it and verifies the
-# artefacts). Building the image by hand also works:
+# artefacts). The driver overrides the entry point to run the working-tree copy
+# at /repo/scripts/ci-docker-run.sh, so editing that script never depends on
+# rebuilding the image. Building the image by hand also works:
 #
 #   docker build -t namberry-ci .
 #   docker run --rm -v "$PWD:/repo:ro" namberry-ci
@@ -55,6 +57,9 @@ RUN set -eux; \
 # so let git inspect it to report the commit under test.
 RUN git config --system --add safe.directory /repo
 
+# Baked entry point for manual `docker run` use. scripts/ci-docker.sh runs the
+# working-tree copy instead and records a Dockerfile fingerprint label at build
+# time, so a cached image built from an older Dockerfile is detected and rebuilt.
 COPY scripts/ci-docker-run.sh /usr/local/bin/namberry-ci-run
 RUN chmod 0755 /usr/local/bin/namberry-ci-run
 

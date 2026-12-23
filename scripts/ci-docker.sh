@@ -7,12 +7,17 @@
 #   ./scripts/ci-docker.sh --fresh    # discard the build cache and rebuild the image
 #   ./scripts/ci-docker.sh --purge    # remove image, cache volume, containers and artefacts
 #
-# What runs inside the container is scripts/ci-docker-run.sh, which replays
-# .github/workflows/build.yml step by step: configure, build all four targets,
-# run every offline mode, rerun the pitch modes with the Stretch fallback, check
-# the SVGs, render the UI snapshots and package the release archives. A run only
-# reports success when the workflow's own assertions plus the extra artefact
-# checks pass.
+# What runs inside the container is scripts/ci-docker-run.sh from this working
+# tree (the copy baked into the image is only for manual `docker run` use), which
+# replays .github/workflows/build.yml step by step: configure, build all four
+# targets, run every offline mode, rerun the pitch modes with the Stretch
+# fallback, check the SVGs, render the UI snapshots and package the release
+# archives. A run only reports success when the workflow's own assertions plus
+# the extra artefact checks pass.
+#
+# The image is rebuilt automatically when the Dockerfile no longer matches the
+# fingerprint recorded at build time, so a cached image cannot silently test a
+# different environment than the one the repository describes.
 #
 # Requires docker (or podman) and network access the first time the image is
 # built. After that the image and its cached dependencies work offline.
@@ -90,6 +95,29 @@ container_exists() {
     [[ -n "${CONTAINER}" ]] && "${ENGINE}" container inspect "${CONTAINER}" >/dev/null 2>&1
 }
 
+hash_file() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | cut -d' ' -f1
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$1" | cut -d' ' -f1
+    else
+        die "neither sha256sum nor shasum found; cannot fingerprint ${1}"
+    fi
+}
+
+image_dockerfile_digest() {
+    "${ENGINE}" image inspect \
+        --format '{{ index .Config.Labels "namberry-ci.dockerfile-sha256" }}' \
+        "${IMAGE_REF}" 2>/dev/null || true
+}
+
+build_image() {
+    step "Building CI image ${IMAGE_REF}"
+    "${ENGINE}" build --pull \
+        --label "namberry-ci.dockerfile-sha256=${DOCKERFILE_DIGEST}" \
+        -t "${IMAGE_REF}" -f "${DOCKERFILE}" "${ROOT}"
+}
+
 # The container runs as root, so files under a bind mount are root-owned on the
 # host. Delete the tree from inside the image before touching it from the host.
 remove_tree() {
@@ -151,6 +179,11 @@ for required in CMakeLists.txt tests/offline_render.cpp tests/ui_snapshot.cpp \
 done
 info "repository:  ${ROOT}"
 
+# Fingerprint of the Dockerfile this run expects. It is recorded as an image
+# label at build time so a cached image built from an older Dockerfile is
+# detected and rebuilt instead of quietly testing a different environment.
+DOCKERFILE_DIGEST="$(hash_file "${DOCKERFILE}")"
+
 # The mode lists in this script must match the workflow, otherwise the local
 # run silently stops being equivalent to CI.
 mode_list_from_script() {
@@ -159,6 +192,18 @@ mode_list_from_script() {
         inlist && /^\)/ { inlist = 0; next }
         inlist { for (i = 1; i <= NF; ++i) print $i }
     ' "${RUN_SCRIPT}" | sort -u
+}
+
+# Number of modes in one array of the run script, used to prove the container
+# executed exactly the lists this working tree defines.
+mode_count_from_script() {
+    local name="$1"
+    awk -v name="${name}" '
+        $0 ~ "^readonly " name "=\\(" { inlist = 1; next }
+        inlist && /^\)/ { inlist = 0; next }
+        inlist { for (i = 1; i <= NF; ++i) if ($i != "") ++count }
+        END { print count + 0 }
+    ' "${RUN_SCRIPT}"
 }
 
 mode_list_from_workflow() {
@@ -210,10 +255,21 @@ if (( FRESH )); then
 fi
 
 if (( FRESH )) || ! image_exists; then
-    step "Building CI image ${IMAGE_REF}"
-    "${ENGINE}" build --pull -t "${IMAGE_REF}" -f "${DOCKERFILE}" "${ROOT}"
+    build_image
 else
-    info "using existing image ${IMAGE_REF} (--fresh rebuilds it)"
+    baked_digest="$(image_dockerfile_digest)"
+
+    if [[ "${baked_digest}" == "${DOCKERFILE_DIGEST}" ]]; then
+        info "using existing image ${IMAGE_REF} (Dockerfile unchanged; --fresh rebuilds it)"
+    else
+        step "CI image is stale"
+        if [[ -z "${baked_digest}" || "${baked_digest}" == "<no value>" ]]; then
+            info "image carries no Dockerfile fingerprint; rebuilding"
+        else
+            info "Dockerfile changed since the image was built; rebuilding"
+        fi
+        build_image
+    fi
 fi
 
 if ! volume_exists; then
@@ -271,7 +327,7 @@ trap cleanup EXIT
 if (( SHELL_MODE )); then
     step "Shell in ${IMAGE_REF}"
     info "Repository: /repo (read-only), build cache: /workspace/build, artefacts: /out"
-    info "Run the CI pipeline with: /usr/local/bin/namberry-ci-run"
+    info "Run the CI pipeline with: bash /repo/scripts/ci-docker-run.sh"
     info "Exit the shell when done; the cache volume is kept."
     set +e
     "${ENGINE}" run --rm -it --name "${CONTAINER}" \
@@ -283,12 +339,17 @@ fi
 
 step "Running the Linux CI job"
 info "log: ${LOG}"
+info "container runs scripts/ci-docker-run.sh from this working tree"
 set +e
+# The entrypoint baked into the image is overridden on purpose: running the
+# working-tree script means a mode-list edit takes effect immediately instead of
+# being silently ignored by a cached image.
 "${ENGINE}" run --name "${CONTAINER}" \
     --label namberry-ci-run=1 \
     --init \
     "${MOUNTS[@]}" \
-    "${IMAGE_REF}" 2>&1 | tee "${LOG}"
+    --entrypoint /bin/bash "${IMAGE_REF}" \
+    /repo/scripts/ci-docker-run.sh 2>&1 | tee "${LOG}"
 status=${PIPESTATUS[0]}
 set -e
 
@@ -332,12 +393,27 @@ verify_run() {
             || die "container tested ${checked}, but the run started at ${PRE_HEAD}"
     fi
 
-    local modes snapshots
+    local modes stretch snapshots
     modes="$(sed -n 's/^offline_modes=//p' "${manifest}")"
+    stretch="$(sed -n 's/^stretch_modes=//p' "${manifest}")"
     snapshots="$(sed -n 's/^ui_snapshots=//p' "${manifest}")"
     [[ "${modes}" =~ ^[0-9]+$ ]] || die "manifest is missing offline_modes"
+    [[ "${stretch}" =~ ^[0-9]+$ ]] || die "manifest is missing stretch_modes"
     [[ "${snapshots}" =~ ^[0-9]+$ ]] || die "manifest is missing ui_snapshots"
-    info "offline modes: ${modes}, stretch modes: $(sed -n 's/^stretch_modes=//p' "${manifest}"), snapshots: ${snapshots}"
+
+    # The container reports how many modes it actually executed. Compare that
+    # with the lists in this working tree so a run that silently skipped a mode
+    # fails here instead of reporting success.
+    local expected_offline expected_stretch
+    expected_offline="$(mode_count_from_script OFFLINE_MODES)"
+    expected_stretch="$(mode_count_from_script STRETCH_MODES)"
+
+    [[ "${modes}" == "${expected_offline}" ]] \
+        || die "container executed ${modes} offline modes, but this working tree lists ${expected_offline}"
+    [[ "${stretch}" == "${expected_stretch}" ]] \
+        || die "container executed ${stretch} stretch modes, but this working tree lists ${expected_stretch}"
+
+    info "offline modes: ${modes}, stretch modes: ${stretch}, snapshots: ${snapshots}"
     info "checksums verified"
 }
 

@@ -330,9 +330,9 @@ uses an old argument form. Do not remove it unless NeuralAudio is updated.
 ### Pitch shifting sounds rough or flat on low notes
 
 Try **Quality** mode and install the Rubber Band runtime library. Low Latency
-uses a ~23 ms splice engine whose window covers a whole period down to 55 Hz, so
-standard, Drop D and Drop A / 7-string low B stay in tune. Material below 55 Hz
-(8-string F#) and dense chords are still more accurate in Quality mode.
+uses a ~29 ms correlation-matched splice engine whose window covers a whole
+period down to 41 Hz (E1). Material below 41 Hz and dense chords are still more
+accurate in Quality mode.
 See [Runtime dependency: Rubber Band](#runtime-dependency-rubber-band-optional).
 
 ### Headless UI snapshot fails to open a display

@@ -9,7 +9,7 @@ namespace namberry {
 
 /// Shared pitch stage for the digital capo and drop tuner.
 ///
-/// The stage selects between a ~23 ms time-domain splice engine and a
+/// The stage selects between a ~29 ms time-domain splice engine and a
 /// higher-quality phase-vocoder engine. Both modes use the same streaming
 /// wrapper and report a fixed latency to the host; the dry path is delayed to
 /// match the wet path and is mono-summed so it stays dead centre.

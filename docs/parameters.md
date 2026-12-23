@@ -54,11 +54,11 @@ remaining sections.
 | `capoQuality` | bool | — | off (Low Latency) |
 | `capoBypass` | bool | — | off (active) |
 
-`capoQuality` selects the engine: off uses the ~23 ms time-domain splice engine,
-on uses the phase-vocoder Quality engine (Rubber Band when available, Stretch
-otherwise). `capoTone` is formant matching for the Quality engine only; the
-splice engine ignores it. Latency is reported to the host only while pitch
-shifting is active.
+`capoQuality` selects the engine: off uses the ~29 ms transient-aware,
+correlation-matched splice engine; on uses the phase-vocoder Quality engine
+(Rubber Band when available, Stretch otherwise). `capoTone` is formant matching
+for the Quality engine only; the splice engine ignores it. Latency is reported
+to the host only while pitch shifting is active.
 
 ## Noise gate
 

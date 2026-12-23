@@ -36,10 +36,10 @@ readonly OFFLINE_MODES=(
     room chorus-ensemble modulation fx-state preset compressor
     feedbacker impersonator acoustic-sim acoustic-auto-off tone-match
     ir-level ir-state post-eq post-eq-state spectrum dry-center
-    detector detected-stage pitch pitch-low pitch-robust pitch-blocks
+    detector detected-stage pitch pitch-low pitch-robust pitch-blocks pitch-chords
 )
 readonly STRETCH_MODES=(
-    detected-stage pitch pitch-low pitch-robust pitch-blocks
+    detected-stage pitch pitch-low pitch-robust pitch-blocks pitch-chords
 )
 
 [[ -f "${REPO_MOUNT}/CMakeLists.txt" ]] \
@@ -131,23 +131,27 @@ info "standalone, VST3, offline test and snapshot tool are present"
 step "Run offline DSP tests"
 info "smoke (no arguments)"
 "${TEST}"
+executed_offline=0
 for mode in "${OFFLINE_MODES[@]}"; do
     info "${mode}"
     "${TEST}" "--${mode}"
+    executed_offline=$(( executed_offline + 1 ))
 done
-info "all ${#OFFLINE_MODES[@]} offline modes passed"
+info "all ${executed_offline} offline modes passed"
 
 # ---------------------------------------------------------------------------
 # Stretch fallback pass (workflow step "Run pitch tests with the Stretch ...")
 # ---------------------------------------------------------------------------
 step "Run pitch tests with the Stretch fallback engine"
 export NAMBERRY_PITCH_ENGINE=stretch
+executed_stretch=0
 for mode in "${STRETCH_MODES[@]}"; do
     info "${mode} (stretch)"
     "${TEST}" "--${mode}"
+    executed_stretch=$(( executed_stretch + 1 ))
 done
 unset NAMBERRY_PITCH_ENGINE
-info "all ${#STRETCH_MODES[@]} stretch pitch modes passed"
+info "all ${executed_stretch} stretch pitch modes passed"
 
 # ---------------------------------------------------------------------------
 # SVG font independence (workflow step "Verify embedded SVGs ...")
@@ -223,8 +227,10 @@ MANIFEST="${OUT_DIR}/manifest.txt"
     echo "commit=${commit}"
     echo "dirty_files=${dirty}"
     echo "juce_version=${JUCE_VERSION:-8.0.6}"
-    echo "offline_modes=${#OFFLINE_MODES[@]}"
-    echo "stretch_modes=${#STRETCH_MODES[@]}"
+    # Counts are the modes this run actually executed, not the array lengths,
+    # so the driver can prove the container ran the lists it expected.
+    echo "offline_modes=${executed_offline}"
+    echo "stretch_modes=${executed_stretch}"
     echo "ui_snapshots=${#EXPECTED_SNAPSHOTS[@]}"
     echo "standalone_sha256=$(sha256sum "${STANDALONE}" | cut -d' ' -f1)"
     echo "vst3_zip_sha256=$(sha256sum "${DIST_DIR}/NAMberry-linux-vst3.zip" | cut -d' ' -f1)"

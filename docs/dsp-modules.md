@@ -69,17 +69,16 @@ bypass. Starts bypassed.
 **Engines:**
 
 - **Splice** — self-contained time-domain shifter used by **Low Latency**. It
-  reads the input back at the transposition ratio with two short grains and
-  jumps a grain across a delay line. An ~80 ms input history tracks the primary
-  period and identifies the distinct spectral partials of a chord. Each splice
-  jump minimises the weighted phase error across up to four tracked periods. A
-  short equal-power crossfade hides the splice. The delay window is sized so a
-  whole input period down to 55 Hz always fits inside one jump, including the
-  drift room the chord crossfade needs at the worst-case ratio, which keeps drop
-  tunings and 7-string low B phase-locked. A half-period inverted splice is only
-  allowed when no whole-period jump fits, because an inverted splice cancels at
-  the middle of the equal-power crossfade. This engine needs no external
-  library.
+  reads the input back at the transposition ratio with two heads and crossfades
+  at each delay-line wrap. An ~80 ms input history tracks the primary period and
+  distinct spectral partials of chords. A bounded, normalized waveform
+  cross-correlation search chooses a matching splice window; tracked-period phase
+  error remains a stabilizing term when a chord has several plausible matches.
+  A transient detector gives recent pick-attack samples extra weight in that
+  search. The fixed delay window holds a whole input period down to 41 Hz,
+  including crossfade drift room at the worst-case ratio. A polarity-inverted
+  splice is only allowed when no whole-period jump fits. This engine needs no
+  external library.
 - **Rubber Band** — loaded dynamically at runtime when `librubberband` is
   present. Used by **Quality**. Real-time, formant-aware, well under 1 cent
   error in tests.
@@ -92,9 +91,9 @@ so host block-size and sample-rate changes cannot reallocate or corrupt state.
 **Controls:** Semitones (−12…+12), Tone Match (0–100 %), Mix (0–100 %, default
 100 %), Quality toggle, bypass.
 
-**Latency:** Low Latency reports the splice delay line, roughly 23 ms
-(1089/2177 samples at 48/96 kHz, 1000 at 44.1 kHz). Quality reports the
-phase-vocoder block (100 ms for Stretch; the Rubber Band block for Rubber Band).
+**Latency:** Low Latency reports the fixed splice delay, roughly 29 ms
+(1274/1387/2773 samples at 44.1/48/96 kHz). Quality reports the phase-vocoder
+block (100 ms for Stretch; the Rubber Band block for Rubber Band).
 While active, the dry path is delayed by the same amount and mono-summed so it
 stays centred. Bypassed, 0 semitones or 0 % mix passes dry immediately and
 reports 0 samples.
@@ -108,14 +107,14 @@ and ignores it.
 `NAMBERRY_PITCH_ENGINE=stretch` or `=rubberband` forces the Quality engine for
 tests; an unavailable Rubber Band falls back to Stretch.
 
-**Accuracy:** the splice engine locks the tracked period and places splices on
-whole-period boundaries. Because the window covers a whole period down to 55 Hz,
-the tests measure well under 1 cent on low notes from A1 (55 Hz) up through
-low E across 44.1/48/96 kHz. Chords use the spectral multi-period path: a
-triad's shifted notes all dominate, and a low power chord shifted by a whole
-tone keeps every note's shifted energy ahead of its original. Notes below 55 Hz
-(e.g. 8-string F#) fall outside the window and use a least-bad splice; Quality
-mode remains the reference for those and for dense chords.
+**Accuracy:** the splice engine combines period/partial tracking with local
+waveform matching at each splice. The fixed delay window covers whole periods
+down to 41 Hz (E1) plus the crossfade guard; the offline tests include this
+floor and measure sub-cent error on steady low tones. Chord tests check shifted
+energy per note, while transient weighting favors splice windows that preserve
+recent pick attacks. The shifter still processes the mixed waveform as a whole;
+it does not independently separate or transpose each chord note. Quality mode
+remains the reference for dense chords and material below the 41 Hz window floor.
 
 **Rules:**
 

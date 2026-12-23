@@ -147,10 +147,10 @@ The no-argument smoke test uses the dry/effect chain without a NAM model.
 | `--detector` | Pitch detection across 82.41–440 Hz |
 | `--detected-stage` | Detector → Low Latency pitch stage |
 | `--pitch` | Pitch accuracy and dry/bypass behavior |
-| `--pitch-low` | Low-note tracking at guitar low E, Drop D and Drop A / 7-string low B |
+| `--pitch-low` | Low-note tracking from guitar low E and Drop D down to Drop A / 7-string low B and the 41 Hz window floor |
 | `--pitch-robust` | Sample-rate and randomized host-block robustness in both quality modes |
 | `--pitch-blocks` | Low Latency splice at 128, 192, 256 and 512-sample host blocks |
-| `--pitch-chords` | C major triad plus low power chords: shifted notes dominate, no partial collapses |
+| `--pitch-chords` | C major triad plus low power chords: shifted notes dominate, no partial collapses; repeated pluck-like attacks stay finite and bounded |
 | `--persist` | Restore selected amp, pedal and IR paths; skips if local fixtures are missing |
 | `--dirs` | Set the amp, pedal and IR root directories |
 | `<model.nam>` | Full processor with a NAM model |
@@ -175,14 +175,18 @@ NAMBERRY_PITCH_ENGINE=rubberband "$TEST" --pitch-robust
 The pitch modes print `engine=Splice`, `engine=RubberBand` or `engine=Stretch`.
 CI runs the pitch modes a second time with the Stretch fallback forced.
 
-`--pitch-chords` exercises the Low Latency engine with a C major triad and low
-power chords shifted by a whole tone. The engine detects the distinct spectral
-periods and places each splice against the weighted phase error. The chord cases
-pick intervals that do not map one shifted note onto another original note, so
-each note can be scored at its own frequency. The test expects the shifted chord
-to dominate overall, at least two notes to dominate, and every note's shifted
-energy above its leftover original energy. Notes below the 55 Hz window floor and
-dense chords are still cleaner in Quality mode.
+`--pitch-low` exercises steady tones down to the Low Latency engine's 41 Hz
+window floor. `--pitch-chords` exercises the splice engine with a C major triad
+and low power chords shifted by a whole tone. Each splice uses a bounded
+normalized waveform-correlation search, phase tracking as a stabilizing term,
+and extra weight for detected transient samples. The chord cases choose
+intervals that do not map one shifted note onto another original note, so each
+note can be scored separately. They expect the shifted chord to dominate overall
+and each note's shifted energy to exceed its leftover original energy. The same
+mode also runs repeated pluck-like chord attacks through the transient-weighted
+path and checks finite, bounded output. The composite-waveform shifter is not a
+full note-separation system; dense chords and notes below the 41 Hz window floor
+are still cleaner in Quality mode.
 
 ---
 
@@ -295,9 +299,16 @@ so a run never touches the working tree or its build directories.
 ```
 
 The run is the workflow, step for step: configure `build/`, build Standalone,
-VST3, offline test and UI snapshot, run the smoke test plus the 31 offline
+VST3, offline test and UI snapshot, run the smoke test plus the 32 offline
 modes, rerun the pitch modes with `NAMBERRY_PITCH_ENGINE=stretch`, reject SVG
 `<text>`, render the UI snapshots under Xvfb, and build the release archives.
+
+The container executes `scripts/ci-docker-run.sh` **from this working tree**, not
+the copy baked into the image, so a mode-list edit takes effect on the next run
+without rebuilding anything. The image itself is rebuilt automatically when the
+`Dockerfile` no longer matches the fingerprint recorded at build time, so a
+cached image cannot quietly test an environment the repository no longer
+describes.
 
 In addition to the workflow's checks, the driver asserts:
 
@@ -306,12 +317,16 @@ In addition to the workflow's checks, the driver asserts:
 - the expected 9 snapshots are non-empty;
 - both release archives contain the expected binary and `SHA256SUMS.txt`
   verifies;
+- the number of offline and stretch modes the container actually executed equals
+  the number listed in this working tree, so a silently skipped mode fails the
+  gate instead of reporting success;
 - the container reports the same `HEAD` the run started from (if you commit
   during a run, it warns and asks you to rerun).
 
 The offline mode lists in the workflow and in `scripts/ci-docker-run.sh` are
 compared before the build starts, so a CI change cannot silently drift from the
-local replica.
+local replica; the executed-mode check above catches the same class of drift
+after the run.
 
 The first image build needs network access. After that the dependencies are
 inside the image. The CMake build tree lives in the `namberry-ci-build-cache`

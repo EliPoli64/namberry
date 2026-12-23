@@ -10,8 +10,8 @@ namespace namberry {
 /// Streaming pitch shifter used by the digital capo.
 ///
 /// The implementation is selected at prepare() time:
-/// - Low Latency uses a self-contained ~23 ms time-domain splice engine whose
-///   window covers a whole input period down to 55 Hz.
+/// - Low Latency uses a self-contained ~29 ms time-domain splice engine whose
+///   window covers a whole input period down to 41 Hz.
 /// - Quality uses Rubber Band's real-time shifter when the library is available
 ///   at runtime, or a Signalsmith Stretch fallback otherwise.
 ///
@@ -24,7 +24,7 @@ class PitchShifter
 public:
     enum class QualityMode
     {
-        lowLatency, //!< ~23 ms splice shifter, minimum active latency.
+        lowLatency, //!< ~29 ms transient-aware splice shifter.
         quality     //!< Phase-vocoder engine, improved low-note tracking.
     };
 

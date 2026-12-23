@@ -83,7 +83,7 @@ jobs:
             room chorus-ensemble modulation fx-state preset compressor \
             feedbacker impersonator acoustic-sim acoustic-auto-off tone-match \
             ir-level ir-state post-eq post-eq-state spectrum dry-center \
-            detector detected-stage pitch pitch-low pitch-robust pitch-blocks; do
+            detector detected-stage pitch pitch-low pitch-robust pitch-blocks pitch-chords; do
             echo "==> $mode"
             "$TEST" "--$mode"
           done
@@ -99,7 +99,7 @@ jobs:
           # it no matter which libraries the runner happens to have.
           export NAMBERRY_PITCH_ENGINE=stretch
 
-          for mode in detected-stage pitch pitch-low pitch-robust pitch-blocks; do
+          for mode in detected-stage pitch pitch-low pitch-robust pitch-blocks pitch-chords; do
             echo "==> $mode (stretch)"
             "$TEST" "--$mode"
           done
@@ -225,7 +225,7 @@ jobs:
             room chorus-ensemble modulation fx-state preset compressor \
             feedbacker impersonator acoustic-sim acoustic-auto-off tone-match \
             ir-level ir-state post-eq post-eq-state spectrum dry-center \
-            detector detected-stage pitch pitch-low pitch-robust pitch-blocks; do
+            detector detected-stage pitch pitch-low pitch-robust pitch-blocks pitch-chords; do
             echo "==> $mode"
             "$TEST" "--$mode"
           done
@@ -242,7 +242,7 @@ jobs:
           # it no matter which libraries the runner happens to have.
           export NAMBERRY_PITCH_ENGINE=stretch
 
-          for mode in detected-stage pitch pitch-low pitch-robust pitch-blocks; do
+          for mode in detected-stage pitch pitch-low pitch-robust pitch-blocks pitch-chords; do
             echo "==> $mode (stretch)"
             "$TEST" "--$mode"
           done
