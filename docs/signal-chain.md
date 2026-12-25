@@ -101,11 +101,13 @@ Both NAM loaders sum the input channels to mono, run one model instance, apply
 the tone stack, then copy the result to every output channel. Running a stateful
 model independently per channel produces different distortion and state in L/R.
 
-### The dry path stays centred
+### The pitch stage stays centred
 
-The pitch stage delays and mono-sums the dry path while shifting so the blend
-stays time-aligned and centred. Bypassed, 0 semitones, or 0 % mix passes the dry
-signal immediately with no latency compensation.
+The shifter sums input channels to mono, runs one stateful engine, and copies the
+shifted result to every output channel. The dry path is delayed by the same
+amount and mono-summed so the blend stays time-aligned and dead centre.
+Bypassed, 0 semitones, or 0 % mix passes the dry signal immediately with no
+latency compensation.
 
 ### Pitch latency is reported on the message thread
 
@@ -166,8 +168,7 @@ loosen this without updating the NAM mono-sum logic and the tests.
 
 | Condition | Reported latency |
 |---|---|
-| Pitch active (Low Latency) | measured engine latency (~29 ms) |
-| Pitch active (Quality) | measured engine latency (~100 ms for Stretch) |
+| Pitch active | measured engine latency (~29 ms) |
 | Pitch bypassed / 0 semitones / 0 % mix | 0 samples |
 | NAM model | not separately reported |
 | IR convolution | zero-latency mode; not reported |

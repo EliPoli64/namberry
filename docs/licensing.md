@@ -11,7 +11,7 @@ verify the obligations of every component you ship.
 ## Project licence
 
 MIT covers the NAMBerry source code. It does not relicense JUCE, NeuralAudio,
-Rubber Band, Signalsmith, NAM models or IR files.
+NAM models or IR files.
 
 ## Third-party components
 
@@ -21,9 +21,6 @@ Rubber Band, Signalsmith, NAM models or IR files.
 | **NeuralAudio** | NAM inference wrapper | MIT (Mike Oliphant) |
 | **NeuralAmpModelerCore** | NAM model runtime (via NeuralAudio) | Its own upstream licence |
 | **RTNeural** and other NeuralAudio submodules | Neural inference | Their own upstream licences |
-| **Rubber Band Library** | Optional runtime pitch engine | GPL or commercial (Breakfast Quay) |
-| **Signalsmith Stretch** | Fallback pitch engine | MIT (Signalsmith Audio) |
-| **Signalsmith Linear** | Linear/FFT support | MIT (Signalsmith Audio) |
 | **NAM model files** | User-supplied captures | Supplied by the user; not in this repository |
 | **Cabinet/reverb IR files** | User-supplied IRs | Supplied by the user; not in this repository |
 
@@ -32,9 +29,6 @@ Upstream links:
 - JUCE — https://juce.com
 - NeuralAudio — https://github.com/mikeoliphant/NeuralAudio
 - NeuralAmpModelerCore — https://github.com/sdatkinson/NeuralAmpModelerCore
-- Rubber Band — https://breakfastquay.com/rubberband/
-- Signalsmith Stretch — https://github.com/signalsmith-audio/signalsmith-stretch
-- Signalsmith Linear — https://github.com/signalsmith-audio/linear
 
 Read the upstream licence files in `JUCE/` and `deps/` for the exact terms that
 apply to your build.
@@ -44,14 +38,6 @@ apply to your build.
 JUCE is dual-licensed. Distributing a closed-source binary under the commercial
 licence requires a JUCE licence; otherwise the AGPLv3 applies. This repository
 does not grant a JUCE licence.
-
-## Rubber Band
-
-Rubber Band is loaded dynamically at runtime when present. It is **not** bundled
-in the repository or built by CMake. Shipping a binary together with
-`librubberband` may trigger GPL obligations unless you hold a commercial Rubber
-Band licence. The Stretch fallback exists so the plugin remains useful without
-Rubber Band.
 
 ## Models and IRs
 
@@ -64,7 +50,6 @@ their licence and asking the project owner.
 1. Include the NAMBerry MIT `LICENSE`.
 2. Include the JUCE licence notice and comply with AGPLv3 or hold a commercial
    licence.
-3. Decide whether Rubber Band is bundled. If not, document it as optional.
-4. Include NeuralAudio/Signalsmith notices as required by their licences.
-5. Do not ship user models or IRs unless their terms allow it.
-6. Check the upstream repositories for the exact version you built.
+3. Include NeuralAudio notices as required by its licence.
+4. Do not ship user models or IRs unless their terms allow it.
+5. Check the upstream repositories for the exact version you built.

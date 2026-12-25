@@ -34,12 +34,10 @@ readonly OFFLINE_MODES=(
     reference reverb-dry reverb-ir reverb-ir-state
     delay-feedback delay-reset delay-ping-pong delay-character
     room chorus-ensemble modulation fx-state preset compressor
-    feedbacker impersonator acoustic-sim acoustic-auto-off tone-match
+    feedbacker impersonator acoustic-sim acoustic-auto-off
     ir-level ir-state post-eq post-eq-state spectrum dry-center
     detector detected-stage pitch pitch-low pitch-robust pitch-blocks pitch-chords
-)
-readonly STRETCH_MODES=(
-    detected-stage pitch pitch-low pitch-robust pitch-blocks pitch-chords
+    pitch-state
 )
 
 [[ -f "${REPO_MOUNT}/CMakeLists.txt" ]] \
@@ -87,10 +85,10 @@ step "Link pinned third-party dependencies"
 rm -rf "${SOURCE_DIR}/JUCE" "${SOURCE_DIR}/deps"
 ln -s "${DEPS_ROOT}/JUCE" "${SOURCE_DIR}/JUCE"
 mkdir -p "${SOURCE_DIR}/deps"
-for dep in NeuralAudio signalsmith-stretch signalsmith-linear; do
+for dep in NeuralAudio; do
     ln -s "${DEPS_ROOT}/deps/${dep}" "${SOURCE_DIR}/deps/${dep}"
 done
-for dep in JUCE deps/NeuralAudio deps/signalsmith-stretch deps/signalsmith-linear; do
+for dep in JUCE deps/NeuralAudio; do
     [[ -e "${SOURCE_DIR}/${dep}/.git" ]] \
         || die "staged dependency ${dep} is not a git checkout"
 done
@@ -138,20 +136,6 @@ for mode in "${OFFLINE_MODES[@]}"; do
     executed_offline=$(( executed_offline + 1 ))
 done
 info "all ${executed_offline} offline modes passed"
-
-# ---------------------------------------------------------------------------
-# Stretch fallback pass (workflow step "Run pitch tests with the Stretch ...")
-# ---------------------------------------------------------------------------
-step "Run pitch tests with the Stretch fallback engine"
-export NAMBERRY_PITCH_ENGINE=stretch
-executed_stretch=0
-for mode in "${STRETCH_MODES[@]}"; do
-    info "${mode} (stretch)"
-    "${TEST}" "--${mode}"
-    executed_stretch=$(( executed_stretch + 1 ))
-done
-unset NAMBERRY_PITCH_ENGINE
-info "all ${executed_stretch} stretch pitch modes passed"
 
 # ---------------------------------------------------------------------------
 # SVG font independence (workflow step "Verify embedded SVGs ...")
@@ -230,7 +214,6 @@ MANIFEST="${OUT_DIR}/manifest.txt"
     # Counts are the modes this run actually executed, not the array lengths,
     # so the driver can prove the container ran the lists it expected.
     echo "offline_modes=${executed_offline}"
-    echo "stretch_modes=${executed_stretch}"
     echo "ui_snapshots=${#EXPECTED_SNAPSHOTS[@]}"
     echo "standalone_sha256=$(sha256sum "${STANDALONE}" | cut -d' ' -f1)"
     echo "vst3_zip_sha256=$(sha256sum "${DIST_DIR}/NAMberry-linux-vst3.zip" | cut -d' ' -f1)"

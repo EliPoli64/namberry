@@ -46,26 +46,8 @@ Windows build is unsigned, so SmartScreen may warn on first run.
 
 The release archive includes this documentation under `docs/`.
 
-### Runtime dependency: Rubber Band (optional)
-
-Quality mode sounds best with the Rubber Band runtime library installed:
-
-```bash
-# Debian / Ubuntu
-sudo apt install librubberband2
-
-# Fedora
-sudo dnf install rubberband
-
-# macOS (Homebrew)
-brew install rubberband
-```
-
-NAMBerry loads the library dynamically at runtime. Low Latency mode always uses
-the built-in splice engine, so it works without Rubber Band. If the library is
-missing, Quality mode falls back to the built-in Signalsmith Stretch engine:
-everything still works, but low-note pitch accuracy is lower. You do **not** need
-Rubber Band to build or run the plugin.
+There is no optional runtime dependency: the pitch stage is a self-contained
+splice engine.
 
 ---
 
@@ -91,17 +73,11 @@ git clone --depth 1 --branch 8.0.6 \
 
 git clone --depth 1 --recurse-submodules \
   https://github.com/mikeoliphant/NeuralAudio.git deps/NeuralAudio
-
-git clone --depth 1 \
-  https://github.com/signalsmith-audio/signalsmith-stretch.git deps/signalsmith-stretch
-
-git clone --depth 1 \
-  https://github.com/signalsmith-audio/linear.git deps/signalsmith-linear
 ```
 
 If `deps/NeuralAudio` is missing, CMake configures a stub and the plugin builds
-without NAM inference — useful for UI work, useless for guitar. The other three
-dependencies are required.
+without NAM inference — useful for UI work, useless for guitar. JUCE is
+required.
 
 ### 3. Install the platform toolchain
 
@@ -329,11 +305,10 @@ uses an old argument form. Do not remove it unless NeuralAudio is updated.
 
 ### Pitch shifting sounds rough or flat on low notes
 
-Try **Quality** mode and install the Rubber Band runtime library. Low Latency
-uses a ~29 ms correlation-matched splice engine whose window covers a whole
-period down to 41 Hz (E1). Material below 41 Hz and dense chords are still more
-accurate in Quality mode.
-See [Runtime dependency: Rubber Band](#runtime-dependency-rubber-band-optional).
+The pitch stage is a ~29 ms correlation-matched splice engine whose window
+covers a whole period down to 41 Hz (E1). Check that the note is actually below
+41 Hz or that the chord is not unusually dense; both are the engine's weakest
+cases.
 
 ### Headless UI snapshot fails to open a display
 

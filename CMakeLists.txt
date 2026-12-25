@@ -101,9 +101,6 @@ target_include_directories(NAMBerry
     PRIVATE
         src
         include
-    PUBLIC
-        "${CMAKE_SOURCE_DIR}/deps/signalsmith-stretch"
-        "${CMAKE_SOURCE_DIR}/deps/signalsmith-linear/include"
 )
 
 # --- Link Libraries ---

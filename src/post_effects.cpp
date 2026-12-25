@@ -46,12 +46,11 @@ void PostEffects::prepare (const juce::dsp::ProcessSpec& spec)
     reverbDry_.setSize (2, scratchSamples);
     reverbShimmerWet_.setSize (2, scratchSamples);
 
-    // The higher-latency phase-vocoder is confined to the added shimmer voice;
-    // the dry and unshifted reverb paths keep their existing timing.
-    reverbShifter_.prepare (spec, PitchShifter::QualityMode::quality);
+    // The pitch shifter is confined to the added shimmer voice; the dry and
+    // unshifted reverb paths keep their existing timing.
+    reverbShifter_.prepare (spec);
     // One fixed octave voice; shimmer does not generate additional intervals.
     reverbShifter_.setTransposeSemitones (12.0f);
-    reverbShifter_.setTone (0.35f);
 
     reverb_.prepare (spec);
 

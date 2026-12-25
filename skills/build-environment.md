@@ -14,9 +14,7 @@ Reference: [`docs/installation.md`](../docs/installation.md) and
 git status
 cmake --version
 g++ --version
-ls JUCE/CMakeLists.txt deps/NeuralAudio/CMakeLists.txt \
-   deps/signalsmith-stretch/CMakeLists.txt \
-   deps/signalsmith-linear/CMakeLists.txt
+ls JUCE/CMakeLists.txt deps/NeuralAudio/CMakeLists.txt
 ```
 
 ## Configure and build

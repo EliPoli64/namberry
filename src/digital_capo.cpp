@@ -10,10 +10,10 @@ void DigitalCapo::prepare (const juce::dsp::ProcessSpec& spec)
     sampleRate_ = spec.sampleRate;
     maxBlockSize_ = juce::jmax (1, static_cast<int> (spec.maximumBlockSize));
 
-    stretch_.prepare (spec, quality_);
-    latencySamples_ = juce::jmax (1, stretch_.getLatencySamples());
+    shifter_.prepare (spec);
+    latencySamples_ = juce::jmax (1, shifter_.getLatencySamples());
 
-    dryDelay_.setMaximumDelayInSamples (stretch_.getMaxLatencySamples()
+    dryDelay_.setMaximumDelayInSamples (shifter_.getLatencySamples()
                                         + maxBlockSize_ + 8);
     dryDelay_.prepare (spec);
     dryDelay_.reset();
@@ -39,7 +39,7 @@ void DigitalCapo::prepare (const juce::dsp::ProcessSpec& spec)
 
 void DigitalCapo::reset()
 {
-    stretch_.reset();
+    shifter_.reset();
     dryDelay_.reset();
 
     mixSmoothed_.setCurrentAndTargetValue (0.0f);
@@ -66,13 +66,13 @@ void DigitalCapo::processBlock (juce::AudioBuffer<float>& buffer,
 
     semitoneSmoothed_.setTargetValue (semitones_);
     semitoneSmoothed_.skip (numSamples);
-    stretch_.setTransposeSemitones (semitoneSmoothed_.getCurrentValue());
+    shifter_.setTransposeSemitones (semitoneSmoothed_.getCurrentValue());
 
     if (wantActive)
     {
         if (! wasActive)
         {
-            stretch_.reset();
+            shifter_.reset();
             active_ = true;
             activationSamplesRemaining_ = latencySamples_;
         }
@@ -95,8 +95,8 @@ void DigitalCapo::processBlock (juce::AudioBuffer<float>& buffer,
             activationSamplesRemaining_ = 0;
     }
 
-    const bool runStretch = active_
-                         && (wantActive || mixSmoothed_.getCurrentValue() > 0.0001f);
+    const bool runShifter = active_
+                          && (wantActive || mixSmoothed_.getCurrentValue() > 0.0001f);
 
     const int chunkSize = wet_.getNumSamples();
 
@@ -104,7 +104,7 @@ void DigitalCapo::processBlock (juce::AudioBuffer<float>& buffer,
     {
         const int chunk = juce::jmin (chunkSize, numSamples - offset);
 
-        if (runStretch)
+        if (runShifter)
         {
             std::array<const float*, 8> inputPointers {};
             std::array<float*, 8> wetPointers {};
@@ -115,7 +115,7 @@ void DigitalCapo::processBlock (juce::AudioBuffer<float>& buffer,
                 wetPointers[static_cast<size_t> (ch)] = wet_.getWritePointer (ch);
             }
 
-            stretch_.process (inputPointers.data(), wetPointers.data(), chunk);
+            shifter_.process (inputPointers.data(), wetPointers.data(), chunk);
         }
 
         for (int i = 0; i < chunk; ++i)
@@ -123,7 +123,7 @@ void DigitalCapo::processBlock (juce::AudioBuffer<float>& buffer,
             const int sampleIndex = offset + i;
             const float mix = mixSmoothed_.getNextValue();
 
-            // The dry path is always mono and panned dead centre.
+            // The wet shifter is mono-centred; keep the dry path mono too.
             float dryInput = 0.0f;
 
             for (int ch = 0; ch < numChannels; ++ch)
@@ -140,7 +140,7 @@ void DigitalCapo::processBlock (juce::AudioBuffer<float>& buffer,
 
             for (int ch = 0; ch < numChannels; ++ch)
             {
-                const float wet = runStretch ? wet_.getSample (ch, i) : 0.0f;
+                const float wet = runShifter ? wet_.getSample (ch, i) : 0.0f;
                 buffer.setSample (ch, sampleIndex, dry + (wet - dry) * mix);
             }
         }
@@ -153,32 +153,10 @@ void DigitalCapo::processBlock (juce::AudioBuffer<float>& buffer,
     }
 }
 
-void DigitalCapo::setQualityMode (PitchShifter::QualityMode quality)
-{
-    if (quality == quality_)
-        return;
-
-    quality_ = quality;
-    stretch_.setQualityMode (quality);
-    latencySamples_ = juce::jmax (1, stretch_.getLatencySamples());
-
-    if (active_)
-    {
-        stretch_.reset();
-        activationSamplesRemaining_ = latencySamples_;
-    }
-}
-
 //==============================================================================
 void DigitalCapo::setSemitones (float semitones)
 {
     semitones_ = juce::jlimit (-12.0f, 12.0f, semitones);
-}
-
-void DigitalCapo::setTone (float tone)
-{
-    tone_ = juce::jlimit (0.0f, 1.0f, tone);
-    stretch_.setTone (tone_);
 }
 
 void DigitalCapo::setMix (float mix)
@@ -189,7 +167,6 @@ void DigitalCapo::setMix (float mix)
 void DigitalCapo::setParams (const Params& p)
 {
     semitones_ = juce::jlimit (-12.0f, 12.0f, p.semitones);
-    tone_ = juce::jlimit (0.0f, 1.0f, p.tone);
     mix_ = juce::jlimit (0.0f, 1.0f, p.mix);
     bypass_ = p.bypass;
 }

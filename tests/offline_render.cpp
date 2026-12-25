@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <tuple>
+#include <utility>
 
 namespace {
 
@@ -216,8 +217,7 @@ int runPitchTest()
 
         const bool inactiveAgain = latencyCapo.getReportedLatencySamples() == 0;
         // The splice window holds a whole input period down to 41 Hz plus its
-        // crossfade guard, so Low Latency reports roughly 29 ms and remains well
-        // below the Quality engines.
+        // crossfade guard, so the stage reports roughly 29 ms.
         const bool lowLatencyIsFast =
             latencyCapo.getLatencySamples() > 0
             && latencyCapo.getLatencySamples() <= static_cast<int> (0.032 * sampleRate);
@@ -247,8 +247,7 @@ int runPitchTest()
         capo.setBypass (testCase.bypass);
 
         if (&testCase == &cases[0])
-            std::cout << "Pitch engine=" << capo.getEngineName()
-                      << " latency=" << capo.getLatencySamples()
+            std::cout << "Pitch latency=" << capo.getLatencySamples()
                       << " samples ("
                       << 1000.0 * capo.getLatencySamples() / sampleRate
                       << " ms)\n";
@@ -446,8 +445,7 @@ int runPitchLowNoteTest()
 
         allPassed = allPassed && passed;
         std::cout << "low pitch " << testCase.frequency << " Hz "
-                  << testCase.semitones << " st: engine=" << capo.getEngineName()
-                  << " expected " << expected
+                  << testCase.semitones << " st: expected " << expected
                   << " Hz, zero-cross " << zeroCrossing
                   << " Hz, autocorr " << measured
                   << " Hz, FFT " << fftFrequency
@@ -719,16 +717,11 @@ int runPitchRobustnessTest()
 {
     const double sampleRates[] = { 44100.0, 48000.0, 96000.0 };
     const int hostBlocks[] = { 32, 64, 96, 128, 256, 512, 1024, 2048 };
-    const namberry::PitchShifter::QualityMode modes[] = {
-        namberry::PitchShifter::QualityMode::lowLatency,
-        namberry::PitchShifter::QualityMode::quality
-    };
 
     bool allPassed = true;
 
     for (double sampleRate : sampleRates)
     {
-        for (auto quality : modes)
         {
             namberry::DigitalCapo capo;
             juce::dsp::ProcessSpec spec;
@@ -736,9 +729,7 @@ int runPitchRobustnessTest()
             spec.maximumBlockSize = 2048;
             spec.numChannels = 2;
             capo.prepare (spec);
-            capo.setQualityMode (quality);
             capo.setSemitones (7.0f);
-            capo.setTone (0.0f); // isolate engine robustness from tone matching
             capo.setMix (1.0f);
             capo.setBypass (false);
 
@@ -804,8 +795,6 @@ int runPitchRobustnessTest()
             allPassed = allPassed && passed;
 
             std::cout << "pitch robust sr=" << sampleRate
-                      << " quality=" << (quality == namberry::PitchShifter::QualityMode::quality ? "HQ" : "fast")
-                      << " engine=" << capo.getEngineName()
                       << " latency=" << capo.getLatencySamples()
                       << " freq=" << measured
                       << " cents=" << cents
@@ -816,6 +805,276 @@ int runPitchRobustnessTest()
 
     std::cout << (allPassed ? "PASS" : "FAIL") << "\n";
     return allPassed ? 0 : 2;
+}
+
+int runPitchRealTest()
+{
+    constexpr double sampleRate = 48000.0;
+    constexpr int blockSize = 512;
+
+    struct Fixture
+    {
+        const char* name;
+        std::array<double, 3> strings;
+    };
+
+    // Guitar-like material: stretched (inharmonic) partials, higher partials
+    // decaying faster, and a repeated pick attack. Steady sines hide exactly the
+    // splice artifacts these fixtures are meant to expose.
+    const Fixture fixtures[] = {
+        { "low E string",   { 82.41, 0.0, 0.0 } },
+        { "8-string low E", { 41.20, 0.0, 0.0 } },
+        { "drop A string",  { 55.00, 0.0, 0.0 } },
+        { "low fifth dyad", { 55.00, 82.41, 0.0 } },
+        { "low power chord", { 55.00, 82.41, 110.00 } }
+    };
+
+    // A single transposition is dominated by a handful of splice decisions, so
+    // every fixture is scored across the whole range and averaged. That keeps a
+    // lucky or unlucky splice from deciding a result.
+    const int semitones[] = { -12, -7, -5, -2, 2, 5, 7, 12 };
+
+    constexpr int kPartials = 6;
+    constexpr double kInharmonicity = 0.0003;
+    constexpr double kPluckSeconds = 0.35;
+
+    bool allPassed = true;
+
+    for (const auto& fixture : fixtures)
+    {
+        double logSum = 0.0;
+        double worst = 1.0e9;
+        int runs = 0;
+
+        for (int semis : semitones)
+        {
+            namberry::DigitalCapo capo;
+            juce::dsp::ProcessSpec spec;
+            spec.sampleRate = sampleRate;
+            spec.maximumBlockSize = blockSize;
+            spec.numChannels = 2;
+            capo.prepare (spec);
+            capo.setSemitones (static_cast<float> (semis));
+            capo.setMix (1.0f);
+            capo.setBypass (false);
+
+            const double ratio = std::pow (2.0, semis / 12.0);
+            juce::AudioBuffer<float> buffer (2, blockSize);
+            juce::MidiBuffer midi;
+            std::vector<float> captured;
+            captured.reserve (static_cast<size_t> (sampleRate * 1.5));
+
+            const long long captureStart =
+                static_cast<long long> (0.4 * sampleRate) + capo.getLatencySamples();
+            const int totalBlocks = static_cast<int> (2.2 * sampleRate / blockSize);
+            long long produced = 0;
+
+            for (int block = 0; block < totalBlocks; ++block)
+            {
+                for (int i = 0; i < blockSize; ++i, ++produced)
+                {
+                    const double t = static_cast<double> (produced) / sampleRate;
+                    const double sincePluck = std::fmod (t, kPluckSeconds);
+                    double summed = 0.0;
+
+                    for (size_t s = 0; s < fixture.strings.size(); ++s)
+                    {
+                        const double f0 = fixture.strings[s];
+
+                        if (f0 <= 0.0)
+                            continue;
+
+                        for (int k = 1; k <= kPartials; ++k)
+                        {
+                            const double stretch = std::sqrt (1.0 + kInharmonicity * k * k);
+                            const double fk = f0 * k * stretch;
+                            const double amplitude = 1.0 / std::pow (static_cast<double> (k), 1.1);
+                            const double decay = std::exp (-sincePluck * (2.0 + 0.9 * k));
+                            summed += amplitude * decay
+                                    * std::sin (2.0 * juce::MathConstants<double>::pi * fk * t
+                                                + 0.7 * k + 1.3 * static_cast<double> (s));
+                        }
+
+                        // Short pick transient on top of the string partials.
+                        summed += 0.35 * std::exp (-sincePluck / 0.004)
+                                * std::sin (2.0 * juce::MathConstants<double>::pi * 1900.0 * t);
+                    }
+
+                    const float value = 0.03f * static_cast<float> (summed);
+                    buffer.setSample (0, i, value);
+                    buffer.setSample (1, i, value);
+                }
+
+                capo.processBlock (buffer, midi);
+
+                if (produced >= captureStart && captured.size() < static_cast<size_t> (sampleRate * 1.5))
+                    for (int i = 0; i < blockSize && captured.size() < static_cast<size_t> (sampleRate * 1.5); ++i)
+                        captured.push_back (buffer.getSample (0, i));
+            }
+
+            // Collect every partial first: a shifted partial that lands on an
+            // original one would make both probes measure the wrong thing, so
+            // colliding partials are skipped rather than scored.
+            std::vector<double> partials;
+
+            for (size_t s = 0; s < fixture.strings.size(); ++s)
+            {
+                const double f0 = fixture.strings[s];
+
+                if (f0 <= 0.0)
+                    continue;
+
+                for (int k = 1; k <= kPartials; ++k)
+                    partials.push_back (f0 * k * std::sqrt (1.0 + kInharmonicity * k * k));
+            }
+
+            std::vector<double> shiftedPartials;
+
+            for (double fk : partials)
+                shiftedPartials.push_back (fk * ratio);
+
+            auto nearOther = [] (double probe, const std::vector<double>& set, double self)
+            {
+                for (double other : set)
+                {
+                    if (std::abs (other - self) < 1.0e-6)
+                        continue;
+
+                    if (std::abs (probe / other - 1.0) < 0.03)
+                        return true;
+                }
+
+                return false;
+            };
+
+            double totalShifted = 0.0;
+            double totalOriginal = 0.0;
+            int scored = 0;
+
+            for (double fk : partials)
+            {
+                if (nearOther (fk * ratio, partials, fk) || nearOther (fk, shiftedPartials, fk * ratio))
+                    continue;
+
+                totalShifted += goertzelMagnitude (captured, fk * ratio, sampleRate);
+                totalOriginal += goertzelMagnitude (captured, fk, sampleRate);
+                ++scored;
+            }
+
+            if (scored == 0 || totalOriginal <= 0.0)
+                continue;
+
+            const double overall = totalShifted / totalOriginal;
+            logSum += std::log (overall);
+            worst = juce::jmin (worst, overall);
+            ++runs;
+        }
+
+        if (runs == 0)
+            continue;
+
+        const double geometricMean = std::exp (logSum / runs);
+        const bool passed = geometricMean > 3.0 && worst > 1.0;
+        allPassed = allPassed && passed;
+
+        std::cout << "pitch real " << fixture.name
+                  << ": geometric mean=" << geometricMean
+                  << " worst=" << worst
+                  << " runs=" << runs
+                  << " " << (passed ? "PASS" : "FAIL") << "\n";
+    }
+
+    std::cout << (allPassed ? "PASS" : "FAIL") << "\n";
+    return allPassed ? 0 : 2;
+}
+
+int runPitchStateMigrationTest()
+{
+    // Build the state an old project would carry: fxVersion 23 plus the removed
+    // Quality switch and Tone Match parameters.
+    auto buildOldState = [] (float quality, float tone, float fret, float mix)
+    {
+        namberry::NAMBerryProcessor processor;
+        auto state = processor.getValueTreeState().copyState();
+        state.setProperty ("fxVersion", 23, nullptr);
+
+        auto setParameter = [&state] (const juce::String& id, float value)
+        {
+            for (int i = 0; i < state.getNumChildren(); ++i)
+            {
+                if (state.getChild (i).getProperty ("id").toString() == id)
+                {
+                    state.getChild (i).setProperty ("value", value, nullptr);
+                    return;
+                }
+            }
+
+            juce::ValueTree parameter ("PARAM");
+            parameter.setProperty ("id", id, nullptr);
+            parameter.setProperty ("value", value, nullptr);
+            state.appendChild (parameter, nullptr);
+        };
+
+        setParameter ("capoFret", fret);
+        setParameter ("capoMix", mix);
+        setParameter ("capoQuality", quality);
+        setParameter ("capoTone", tone);
+        return state;
+    };
+
+    auto apply = [] (namberry::NAMBerryProcessor& processor,
+                     const juce::ValueTree& state)
+    {
+        std::unique_ptr<juce::XmlElement> xml (state.createXml());
+        juce::MemoryBlock block;
+        juce::AudioProcessor::copyXmlToBinary (*xml, block);
+        processor.setStateInformation (block.getData(), static_cast<int> (block.getSize()));
+    };
+
+    namberry::NAMBerryProcessor migrated;
+    apply (migrated, buildOldState (1.0f, 35.0f, 7.0f, 80.0f));
+
+    const auto state = migrated.getValueTreeState().copyState();
+
+    auto hasParameter = [&state] (const juce::String& id)
+    {
+        for (int i = 0; i < state.getNumChildren(); ++i)
+            if (state.getChild (i).getProperty ("id").toString() == id)
+                return true;
+
+        return false;
+    };
+
+    const bool removed = ! hasParameter ("capoQuality") && ! hasParameter ("capoTone");
+    const bool layoutGone = migrated.getValueTreeState().getParameter ("capoQuality") == nullptr
+                         && migrated.getValueTreeState().getParameter ("capoTone") == nullptr;
+
+    const float fret = migrated.getValueTreeState().getRawParameterValue ("capoFret")->load();
+    const float mix = migrated.getValueTreeState().getRawParameterValue ("capoMix")->load();
+    const int version = static_cast<int> (state.getProperty ("fxVersion", 0));
+
+    // A later save must not be able to resurrect the removed controls.
+    juce::MemoryBlock saved;
+    migrated.getStateInformation (saved);
+    std::unique_ptr<juce::XmlElement> savedXml (juce::AudioProcessor::getXmlFromBinary (
+        saved.getData(), static_cast<int> (saved.getSize())));
+    const juce::String savedText = savedXml != nullptr ? savedXml->toString() : juce::String();
+    const bool saveClean = ! savedText.contains ("capoQuality")
+                        && ! savedText.contains ("capoTone");
+
+    const bool passed = removed && layoutGone && saveClean
+                     && std::abs (fret - 7.0f) < 1.0e-4f
+                     && std::abs (mix - 80.0f) < 1.0e-4f
+                     && version == 24;
+
+    std::cout << "pitch migration removed=" << (removed ? "yes" : "no")
+              << " layoutGone=" << (layoutGone ? "yes" : "no")
+              << " saveClean=" << (saveClean ? "yes" : "no")
+              << " fret=" << fret << " mix=" << mix
+              << " v=" << version
+              << " " << (passed ? "PASS" : "FAIL") << "\n";
+
+    return passed ? 0 : 2;
 }
 
 int runDetectorTest()
@@ -941,7 +1200,7 @@ int runDetectedStageTest()
 
             std::cout << "Pitch " << semis << " st @ "
                       << inputFrequency << " Hz -> " << measured
-                      << " Hz (" << cents << " cents), engine=" << capo.getEngineName()
+                      << " Hz (" << cents << " cents)"
                       << ", magExp=" << magExpected
                       << " magIn=" << magInput << " "
                       << (passed ? "PASS" : "FAIL") << "\n";
@@ -957,45 +1216,65 @@ int runDryCenterTest()
     constexpr double sampleRate = 48000.0;
     constexpr int blockSize = 512;
 
-    namberry::DigitalCapo capo;
-    juce::dsp::ProcessSpec spec;
-    spec.sampleRate = sampleRate;
-    spec.maximumBlockSize = blockSize;
-    spec.numChannels = 2;
-    capo.prepare (spec);
-    capo.setSemitones (0.0f);
-    capo.setMix (0.0f);
-    capo.setBypass (false);
-
-    juce::AudioBuffer<float> buffer (2, blockSize);
-    juce::MidiBuffer midi;
-    double phaseL = 0.0, phaseR = 0.0;
-    float maxDiff = 0.0f;
-
-    for (int block = 0; block < 80; ++block)
+    // Asymmetric stereo input: both the dry and shifted paths must end up dead
+    // centre regardless of any L/R difference in the source.
+    auto render = [] (float semitones, float mix)
     {
-        for (int i = 0; i < blockSize; ++i)
-        {
-            buffer.setSample (0, i, 0.2f * (float) std::sin (phaseL));
-            buffer.setSample (1, i, 0.2f * (float) std::sin (phaseR));
-            phaseL += 2.0 * juce::MathConstants<double>::pi * 220.0 / sampleRate;
-            phaseR += 2.0 * juce::MathConstants<double>::pi * 330.0 / sampleRate;
-        }
+        namberry::DigitalCapo capo;
+        juce::dsp::ProcessSpec spec;
+        spec.sampleRate = sampleRate;
+        spec.maximumBlockSize = blockSize;
+        spec.numChannels = 2;
+        capo.prepare (spec);
+        capo.setSemitones (semitones);
+        capo.setMix (mix);
+        capo.setBypass (false);
 
-        capo.processBlock (buffer, midi);
+        juce::AudioBuffer<float> buffer (2, blockSize);
+        juce::MidiBuffer midi;
+        double phaseL = 0.0, phaseR = 0.0;
+        float maxDiff = 0.0f;
+        bool finite = true;
 
-        if (block > 4)
+        for (int block = 0; block < 80; ++block)
         {
             for (int i = 0; i < blockSize; ++i)
-                maxDiff = juce::jmax (maxDiff,
-                    std::abs (buffer.getSample (0, i) - buffer.getSample (1, i)));
+            {
+                buffer.setSample (0, i, 0.2f * (float) std::sin (phaseL));
+                buffer.setSample (1, i, 0.2f * (float) std::sin (phaseR));
+                phaseL += 2.0 * juce::MathConstants<double>::pi * 220.0 / sampleRate;
+                phaseR += 2.0 * juce::MathConstants<double>::pi * 330.0 / sampleRate;
+            }
+
+            capo.processBlock (buffer, midi);
+
+            if (block > 10)
+            {
+                for (int i = 0; i < blockSize; ++i)
+                {
+                    const float left = buffer.getSample (0, i);
+                    const float right = buffer.getSample (1, i);
+                    finite = finite && std::isfinite (left) && std::isfinite (right);
+                    maxDiff = juce::jmax (maxDiff, std::abs (left - right));
+                }
+            }
         }
-    }
 
-    std::cout << "dry centre max L/R difference = " << maxDiff << " "
-              << (maxDiff < 1.0e-6f ? "PASS" : "FAIL") << "\n";
+        return std::pair<float, bool> { maxDiff, finite };
+    };
 
-    return maxDiff < 1.0e-6f ? 0 : 2;
+    const auto dry = render (0.0f, 0.0f);
+    const auto wet = render (7.0f, 1.0f);
+    const auto blended = render (7.0f, 0.5f);
+    const bool passed = dry.first < 1.0e-6f && dry.second
+                     && wet.first < 1.0e-6f && wet.second
+                     && blended.first < 1.0e-6f && blended.second;
+
+    std::cout << "centre max L/R difference: dry=" << dry.first
+              << " wet=" << wet.first << " blend=" << blended.first
+              << " " << (passed ? "PASS" : "FAIL") << "\n";
+
+    return passed ? 0 : 2;
 }
 
 int runReferenceTest()
@@ -2884,7 +3163,7 @@ int runFxStateMigrationTest()
                && boostTabBypass < 0.5f
                && irInvert0 < 0.5f
                && reverbIrLeftInvert < 0.5f
-               && fxVersion == 23
+               && fxVersion == 24
                && oldRoomsRemoved
                && phase90LegacyRemoved;
 
@@ -3829,110 +4108,6 @@ int runAcousticAutoOffTest()
               << " restored=" << restored
               << " presetKeptAmp=" << presetKeptAmp
               << " presetStillKeptAmp=" << presetStillKeptAmp
-              << " " << (passed ? "PASS" : "FAIL") << "\n";
-
-    return passed ? 0 : 2;
-}
-
-int runToneMatchTest()
-{
-    constexpr double sampleRate = 48000.0;
-    constexpr int blockSize = 512;
-    constexpr float shift = -12.0f;
-
-    // Bright source: a strong harmonic stack with lots of upper partials, so a
-    // detune that shifts formants down is clearly audible as lost brightness.
-    auto render = [&] (float tone) -> std::vector<float>
-    {
-        namberry::DigitalCapo capo;
-        juce::dsp::ProcessSpec spec;
-        spec.sampleRate = sampleRate;
-        spec.maximumBlockSize = blockSize;
-        spec.numChannels = 2;
-        capo.prepare (spec);
-        capo.setQualityMode (namberry::PitchShifter::QualityMode::quality);
-        capo.setSemitones (shift);
-        capo.setTone (tone);
-        capo.setMix (1.0f);
-        capo.setBypass (false);
-
-        juce::AudioBuffer<float> buffer (2, blockSize);
-        juce::MidiBuffer midi;
-        std::vector<float> captured;
-        captured.reserve (65536);
-
-        const int skipSamples = capo.getLatencySamples() + 24000;
-        long long produced = 0;
-
-        for (int block = 0; block < 400; ++block)
-        {
-            for (int i = 0; i < blockSize; ++i)
-            {
-                const double t = (double) produced / sampleRate;
-                double s = 0.0;
-
-                for (int h = 1; h <= 12; ++h)
-                    s += std::sin (2.0 * juce::MathConstants<double>::pi
-                                   * 110.0 * h * t) / std::sqrt ((double) h);
-
-                buffer.setSample (0, i, 0.18f * (float) s);
-                buffer.setSample (1, i, 0.18f * (float) s);
-                ++produced;
-            }
-
-            capo.processBlock (buffer, midi);
-
-            if (produced >= skipSamples && captured.size() < 48000)
-            {
-                for (int i = 0; i < blockSize; ++i)
-                    captured.push_back (buffer.getSample (0, i));
-            }
-        }
-
-        return captured;
-    };
-
-    // Spectral centroid via FFT energy weighting: brighter tone => higher Hz.
-    auto centroid = [&] (const std::vector<float>& x) -> double
-    {
-        constexpr int fftOrder = 13;
-        constexpr int fftSize = 1 << fftOrder;
-        std::vector<float> data ((size_t) fftSize * 2, 0.0f);
-
-        for (int i = 0; i < fftSize && i < (int) x.size(); ++i)
-        {
-            const float window = 0.5f - 0.5f * std::cos (
-                2.0f * juce::MathConstants<float>::pi * (float) i / (float) (fftSize - 1));
-            data[(size_t) i] = x[(size_t) i] * window;
-        }
-
-        juce::dsp::FFT fft (fftOrder);
-        fft.performFrequencyOnlyForwardTransform (data.data());
-
-        double num = 0.0, den = 0.0;
-        for (int k = 1; k < fftSize / 2; ++k)
-        {
-            const double mag = data[(size_t) k];
-            num += mag * (k * sampleRate / fftSize);
-            den += mag;
-        }
-
-        return den > 0.0 ? num / den : 0.0;
-    };
-
-    const auto natural = render (0.0f);
-    const auto matched = render (1.0f);
-
-    const double cNatural = centroid (natural);
-    const double cMatched = centroid (matched);
-
-    // The tone-match path must keep the source brighter than the natural
-    // detune. A clear margin keeps this stable across engines.
-    const bool passed = cMatched > cNatural * 1.15;
-
-    std::cout << "tone-match shift=" << shift
-              << " natural=" << (int) cNatural << " Hz"
-              << " matched=" << (int) cMatched << " Hz"
               << " " << (passed ? "PASS" : "FAIL") << "\n";
 
     return passed ? 0 : 2;
@@ -5747,9 +5922,6 @@ int main (int argc, char** argv)
     if (argc > 1 && juce::String (argv[1]) == "--midi")
         return runMidiTest();
 
-    if (argc > 1 && juce::String (argv[1]) == "--tone-match")
-        return runToneMatchTest();
-
     if (argc > 1 && juce::String (argv[1]) == "--ir-level")
         return runIrLevelTest();
 
@@ -5791,6 +5963,12 @@ int main (int argc, char** argv)
 
     if (argc > 1 && juce::String (argv[1]) == "--pitch-chords")
         return runPitchChordTest();
+
+    if (argc > 1 && juce::String (argv[1]) == "--pitch-state")
+        return runPitchStateMigrationTest();
+
+    if (argc > 1 && juce::String (argv[1]) == "--pitch-real")
+        return runPitchRealTest();
 
     if (argc > 1 && juce::String (argv[1]) == "--dirs")
     {

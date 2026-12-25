@@ -10,10 +10,9 @@
 # What runs inside the container is scripts/ci-docker-run.sh from this working
 # tree (the copy baked into the image is only for manual `docker run` use), which
 # replays .github/workflows/build.yml step by step: configure, build all four
-# targets, run every offline mode, rerun the pitch modes with the Stretch
-# fallback, check the SVGs, render the UI snapshots and package the release
-# archives. A run only reports success when the workflow's own assertions plus
-# the extra artefact checks pass.
+# targets, run every offline mode, check the SVGs, render the UI snapshots and
+# package the release archives. A run only reports success when the workflow's
+# own assertions plus the extra artefact checks pass.
 #
 # The image is rebuilt automatically when the Dockerfile no longer matches the
 # fingerprint recorded at build time, so a cached image cannot silently test a
@@ -188,7 +187,7 @@ DOCKERFILE_DIGEST="$(hash_file "${DOCKERFILE}")"
 # run silently stops being equivalent to CI.
 mode_list_from_script() {
     awk '
-        /^readonly (OFFLINE|STRETCH)_MODES=\(/ { inlist = 1; next }
+        /^readonly OFFLINE_MODES=\(/ { inlist = 1; next }
         inlist && /^\)/ { inlist = 0; next }
         inlist { for (i = 1; i <= NF; ++i) print $i }
     ' "${RUN_SCRIPT}" | sort -u
@@ -393,27 +392,22 @@ verify_run() {
             || die "container tested ${checked}, but the run started at ${PRE_HEAD}"
     fi
 
-    local modes stretch snapshots
+    local modes snapshots
     modes="$(sed -n 's/^offline_modes=//p' "${manifest}")"
-    stretch="$(sed -n 's/^stretch_modes=//p' "${manifest}")"
     snapshots="$(sed -n 's/^ui_snapshots=//p' "${manifest}")"
     [[ "${modes}" =~ ^[0-9]+$ ]] || die "manifest is missing offline_modes"
-    [[ "${stretch}" =~ ^[0-9]+$ ]] || die "manifest is missing stretch_modes"
     [[ "${snapshots}" =~ ^[0-9]+$ ]] || die "manifest is missing ui_snapshots"
 
     # The container reports how many modes it actually executed. Compare that
-    # with the lists in this working tree so a run that silently skipped a mode
+    # with the list in this working tree so a run that silently skipped a mode
     # fails here instead of reporting success.
-    local expected_offline expected_stretch
+    local expected_offline
     expected_offline="$(mode_count_from_script OFFLINE_MODES)"
-    expected_stretch="$(mode_count_from_script STRETCH_MODES)"
 
     [[ "${modes}" == "${expected_offline}" ]] \
         || die "container executed ${modes} offline modes, but this working tree lists ${expected_offline}"
-    [[ "${stretch}" == "${expected_stretch}" ]] \
-        || die "container executed ${stretch} stretch modes, but this working tree lists ${expected_stretch}"
 
-    info "offline modes: ${modes}, stretch modes: ${stretch}, snapshots: ${snapshots}"
+    info "offline modes: ${modes}, snapshots: ${snapshots}"
     info "checksums verified"
 }
 

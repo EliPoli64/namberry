@@ -77,7 +77,6 @@ TEST=./build-standalone/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTes
 "$TEST" --impersonator
 "$TEST" --acoustic-sim
 "$TEST" --acoustic-auto-off
-"$TEST" --tone-match
 "$TEST" --midi
 "$TEST" --ir-level
 "$TEST" --ir-state
@@ -92,6 +91,7 @@ TEST=./build-standalone/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTes
 "$TEST" --pitch-robust
 "$TEST" --pitch-blocks
 "$TEST" --pitch-chords
+"$TEST" --pitch-real     # diagnostic, not gated; see below
 ```
 
 Fixture/diagnostic modes:
@@ -136,46 +136,40 @@ The no-argument smoke test uses the dry/effect chain without a NAM model.
 | `--impersonator` | Both pickup-direction curves, Level, bypass |
 | `--acoustic-sim` | Bypass passthrough, Body/Top/Piezo curves, Level, all modes, click-free changes |
 | `--acoustic-auto-off` | Force-bypass/restore of distortion, EQ, IR and boost; respects manual changes; preset is ground truth |
-| `--tone-match` | Quality-mode Tone Match keeps the source brighter than a natural detune |
 | `--midi` | Learn/bind/apply, 0–127 scaling, bool thresholds, one-to-one remapping, unmap, learn cancel, settings persistence, serialization |
 | `--ir-level` | Unity across Blend (0, 0.25, 0.5, 1) and dry passthrough with no IR |
 | `--ir-state` | Legacy four-slot IR → `irBlend` migration |
 | `--post-eq` | 8-band boost/cut, per-band types, disabled-band/pass exclusion, HPF/LPF slopes, bypass passthrough, shared response |
 | `--post-eq-state` | v5 three-band → eight-band, v6 curve-type, v21 band-enable and v22 pass-filter migrations |
 | `--spectrum` | 1 kHz taps before/after Post EQ land in the right bin; a boosted EQ output measures above the input, then the meter decays |
-| `--dry-center` | Both channels identical when fully dry |
+| `--dry-center` | Both channels identical when fully dry, fully shifted, and blended |
 | `--detector` | Pitch detection across 82.41–440 Hz |
-| `--detected-stage` | Detector → Low Latency pitch stage |
+| `--detected-stage` | Detector → pitch stage |
 | `--pitch` | Pitch accuracy and dry/bypass behavior |
 | `--pitch-low` | Low-note tracking from guitar low E and Drop D down to Drop A / 7-string low B and the 41 Hz window floor |
-| `--pitch-robust` | Sample-rate and randomized host-block robustness in both quality modes |
-| `--pitch-blocks` | Low Latency splice at 128, 192, 256 and 512-sample host blocks |
+| `--pitch-robust` | Sample-rate and randomized host-block robustness |
+| `--pitch-blocks` | Splice engine at 128, 192, 256 and 512-sample host blocks |
 | `--pitch-chords` | C major triad plus low power chords: shifted notes dominate, no partial collapses; repeated pluck-like attacks stay finite and bounded |
+| `--pitch-state` | Migration of an old session that still carries `capoQuality` / `capoTone` |
+| `--pitch-real` | Diagnostic: guitar-like low strings and chords scored across eight transpositions |
 | `--persist` | Restore selected amp, pedal and IR paths; skips if local fixtures are missing |
 | `--dirs` | Set the amp, pedal and IR root directories |
 | `<model.nam>` | Full processor with a NAM model |
 
 ---
 
-## Pitch engine selection
+## Pitch engine
 
-Low Latency always uses the built-in splice engine, so its numbers are the same
-on every machine. Quality picks Rubber Band when its runtime library is installed
-and the Signalsmith Stretch fallback otherwise, so Quality numbers depend on the
-host. Force the Quality engine with `NAMBERRY_PITCH_ENGINE`:
+The pitch stage is the built-in splice engine, so its numbers are the same on
+every machine and there is no engine to select or force.
 
-```bash
-# Always exercise the Quality fallback that ships without Rubber Band
-NAMBERRY_PITCH_ENGINE=stretch "$TEST" --pitch-robust
+`--pitch-real` is deliberately **not** in the CI mode list. It uses inharmonic
+partials, decaying envelopes and repeated pick attacks, and scores the residual
+left at the original partial frequencies across eight transpositions per fixture.
+Chords currently fall below its thresholds, so it documents a known weakness
+rather than gating releases; single low strings pass it.
 
-# Force the optional runtime engine (falls back to Stretch when missing)
-NAMBERRY_PITCH_ENGINE=rubberband "$TEST" --pitch-robust
-```
-
-The pitch modes print `engine=Splice`, `engine=RubberBand` or `engine=Stretch`.
-CI runs the pitch modes a second time with the Stretch fallback forced.
-
-`--pitch-low` exercises steady tones down to the Low Latency engine's 41 Hz
+`--pitch-low` exercises steady tones down to the splice engine's 41 Hz
 window floor. `--pitch-chords` exercises the splice engine with a C major triad
 and low power chords shifted by a whole tone. Each splice uses a bounded
 normalized waveform-correlation search, phase tracking as a stabilizing term,
@@ -185,8 +179,10 @@ note can be scored separately. They expect the shifted chord to dominate overall
 and each note's shifted energy to exceed its leftover original energy. The same
 mode also runs repeated pluck-like chord attacks through the transient-weighted
 path and checks finite, bounded output. The composite-waveform shifter is not a
-full note-separation system; dense chords and notes below the 41 Hz window floor
-are still cleaner in Quality mode.
+full note-separation system, so dense chords and notes below the 41 Hz window
+floor are its weakest cases. `--pitch-state` loads an old session that still
+carries `capoQuality` and `capoTone` and checks that both are dropped from the
+state, absent from the parameter layout and absent from a later save.
 
 ---
 
@@ -252,20 +248,19 @@ If you change layout geometry or component names, update
 ### Linux job (`ubuntu-latest`)
 
 1. Installs the build packages, `zip` and `xvfb`.
-2. Clones JUCE 8.0.6 and the three `deps/` modules.
+2. Clones JUCE 8.0.6 and `deps/NeuralAudio`.
 3. Configures `build/` with `-DCMAKE_BUILD_TYPE=Release`.
 4. Builds Standalone, VST3, offline test and UI snapshot.
 5. Runs the smoke test and the deterministic mode list.
-6. Reruns the pitch modes with `NAMBERRY_PITCH_ENGINE=stretch`.
-7. Rejects SVG `<text>` in `src/*.svg`.
-8. Runs the UI snapshot under Xvfb and uploads the PNGs.
-9. Packages and uploads the Linux release assets (see
+6. Rejects SVG `<text>` in `src/*.svg`.
+7. Runs the UI snapshot under Xvfb and uploads the PNGs.
+8. Packages and uploads the Linux release assets (see
    [Build and release](build-and-release.md)).
 
 ### Portability matrix (`windows-latest`, `macos-latest`)
 
 Builds Standalone, VST3 and the offline test, then runs the same offline DSP
-mode list and the Stretch pitch pass. On macOS the build is a Universal Binary 2
+mode list. On macOS the build is a Universal Binary 2
 and the bundles are ad-hoc signed; both platforms package release archives and
 upload `release-assets-*` artifacts. The releases wait for this job, so a
 failure on either platform blocks publishing.
@@ -299,9 +294,9 @@ so a run never touches the working tree or its build directories.
 ```
 
 The run is the workflow, step for step: configure `build/`, build Standalone,
-VST3, offline test and UI snapshot, run the smoke test plus the 32 offline
-modes, rerun the pitch modes with `NAMBERRY_PITCH_ENGINE=stretch`, reject SVG
-`<text>`, render the UI snapshots under Xvfb, and build the release archives.
+VST3, offline test and UI snapshot, run the smoke test plus the offline mode
+list, reject SVG `<text>`, render the UI snapshots under Xvfb, and build the
+release archives.
 
 The container executes `scripts/ci-docker-run.sh` **from this working tree**, not
 the copy baked into the image, so a mode-list edit takes effect on the next run

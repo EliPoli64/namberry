@@ -2,372 +2,18 @@
 
 #include <juce_core/juce_core.h>
 
-#include "signalsmith-stretch.h"
-
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <memory>
-#include <string_view>
 #include <vector>
 
 namespace namberry {
 
 namespace {
 
-// Minimal declarations for the optional Rubber Band C API. The library is
-// loaded at runtime so the plugin remains buildable without Rubber Band
-// headers or binaries. When it is unavailable, the self-contained Stretch
-// engine below is used instead.
-using RubberBandState = void*;
-
-constexpr unsigned kRubberBandProcessRealTime       = 0x00000001u;
-constexpr unsigned kRubberBandPitchHighConsistency = 0x04000000u;
-constexpr unsigned kRubberBandChannelsTogether     = 0x10000000u;
-constexpr unsigned kRubberBandWindowMedium          = 0x00100000u;
-constexpr unsigned kRubberBandFormantShifted       = 0x00000000u;
-constexpr unsigned kRubberBandFormantPreserved     = 0x01000000u;
-
-class RubberBandApi
-{
-public:
-    bool load()
-    {
-        if (loaded_)
-            return available_;
-
-        loaded_ = true;
-
-        const char* names[] = {
-            "librubberband.so.3",
-            "librubberband.so",
-            "rubberband",
-#if JUCE_WINDOWS
-            "rubberband.dll",
-            "librubberband.dll",
-#elif JUCE_MAC
-            "librubberband.3.dylib",
-            "librubberband.dylib",
-#endif
-        };
-
-        for (const char* name : names)
-        {
-            if (! library.open (name))
-                continue;
-
-            liveNew = reinterpret_cast<LiveNew> (library.getFunction ("rubberband_live_new"));
-            liveDelete = reinterpret_cast<LiveDelete> (library.getFunction ("rubberband_live_delete"));
-            liveReset = reinterpret_cast<LiveReset> (library.getFunction ("rubberband_live_reset"));
-            liveSetPitch = reinterpret_cast<LiveSetPitch> (library.getFunction ("rubberband_live_set_pitch_scale"));
-            liveGetBlockSize = reinterpret_cast<LiveGetBlockSize> (library.getFunction ("rubberband_live_get_block_size"));
-            liveGetStartDelay = reinterpret_cast<LiveGetStartDelay> (library.getFunction ("rubberband_live_get_start_delay"));
-            liveShift = reinterpret_cast<LiveShift> (library.getFunction ("rubberband_live_shift"));
-            liveSetFormantOption = reinterpret_cast<LiveSetFormantOption> (library.getFunction ("rubberband_live_set_formant_option"));
-            liveSetFormantScale = reinterpret_cast<LiveSetFormantScale> (library.getFunction ("rubberband_live_set_formant_scale"));
-
-            if (liveNew != nullptr && liveDelete != nullptr && liveReset != nullptr
-                && liveSetPitch != nullptr && liveGetBlockSize != nullptr
-                && liveGetStartDelay != nullptr && liveShift != nullptr)
-            {
-                available_ = true;
-                return true;
-            }
-
-            library.close();
-        }
-
-        return false;
-    }
-
-    bool isAvailable() const noexcept { return available_; }
-
-    juce::DynamicLibrary library;
-
-    using LiveNew = RubberBandState (*) (unsigned int, unsigned int, unsigned int);
-    using LiveDelete = void (*) (RubberBandState);
-    using LiveReset = void (*) (RubberBandState);
-    using LiveSetPitch = void (*) (RubberBandState, double);
-    using LiveGetBlockSize = unsigned int (*) (RubberBandState);
-    using LiveGetStartDelay = unsigned int (*) (RubberBandState);
-    using LiveShift = void (*) (RubberBandState, const float* const*, float* const*);
-    using LiveSetFormantOption = void (*) (RubberBandState, unsigned int);
-    using LiveSetFormantScale = void (*) (RubberBandState, double);
-
-    LiveNew liveNew = nullptr;
-    LiveDelete liveDelete = nullptr;
-    LiveReset liveReset = nullptr;
-    LiveSetPitch liveSetPitch = nullptr;
-    LiveGetBlockSize liveGetBlockSize = nullptr;
-    LiveGetStartDelay liveGetStartDelay = nullptr;
-    LiveShift liveShift = nullptr;
-    LiveSetFormantOption liveSetFormantOption = nullptr;
-    LiveSetFormantScale liveSetFormantScale = nullptr;
-
-private:
-    bool loaded_ = false;
-    bool available_ = false;
-};
-
-RubberBandApi& rubberBandApi()
-{
-    static RubberBandApi api;
-    api.load();
-    return api;
-}
-
-enum class EnginePreference
-{
-    automatic,
-    stretch,
-    rubberBand
-};
-
-// Test and diagnostic hook. NAMBERRY_PITCH_ENGINE=stretch forces the
-// self-contained phase-vocoder fallback and NAMBERRY_PITCH_ENGINE=rubberband
-// forces the optional runtime library for the Quality engine. Low Latency
-// always uses the built-in splice engine. Unset keeps the automatic choice
-// (Rubber Band when available, Stretch otherwise) for Quality.
-EnginePreference readEnginePreference()
-{
-    static const EnginePreference preference = []
-    {
-        const auto value = juce::SystemStats::getEnvironmentVariable (
-                               juce::String ("NAMBERRY_PITCH_ENGINE"), juce::String())
-                               .trim().toLowerCase();
-
-        if (value == "stretch" || value == "signalsmith")
-            return EnginePreference::stretch;
-
-        if (value == "rubberband" || value == "rubber-band" || value == "rubber_band")
-            return EnginePreference::rubberBand;
-
-        return EnginePreference::automatic;
-    }();
-
-    return preference;
-}
-
-class AudioRing
-{
-public:
-    void prepare (int channels, size_t capacity)
-    {
-        channels_ = std::max (1, channels);
-        capacity_ = std::max<size_t> (1, capacity);
-        data_.assign (static_cast<size_t> (channels_),
-                      std::vector<float> (capacity_, 0.0f));
-        read_ = 0;
-        write_ = 0;
-        count_ = 0;
-    }
-
-    void clear()
-    {
-        for (auto& channel : data_)
-            std::fill (channel.begin(), channel.end(), 0.0f);
-
-        read_ = 0;
-        write_ = 0;
-        count_ = 0;
-    }
-
-    void pushSilence (size_t numSamples)
-    {
-        const size_t n = std::min<size_t> (numSamples, capacity_ - count_);
-
-        for (int ch = 0; ch < channels_; ++ch)
-        {
-            auto& dst = data_[static_cast<size_t> (ch)];
-
-            for (size_t i = 0; i < n; ++i)
-                dst[(write_ + i) % capacity_] = 0.0f;
-        }
-
-        write_ = (write_ + n) % capacity_;
-        count_ += n;
-    }
-
-    size_t size() const noexcept { return count_; }
-
-    void push (const float* const* input, int numSamples)
-    {
-        if (numSamples <= 0)
-            return;
-
-        const int n = std::min<int> (numSamples, static_cast<int> (capacity_ - count_));
-
-        for (int ch = 0; ch < channels_; ++ch)
-        {
-            auto& dst = data_[static_cast<size_t> (ch)];
-            const float* src = input[static_cast<size_t> (ch)];
-
-            for (int i = 0; i < n; ++i)
-                dst[(write_ + static_cast<size_t> (i)) % capacity_] = src[i];
-        }
-
-        write_ = (write_ + static_cast<size_t> (n)) % capacity_;
-        count_ += static_cast<size_t> (n);
-    }
-
-    int pop (float* const* output, int numSamples)
-    {
-        if (numSamples <= 0)
-            return 0;
-
-        const int n = std::min<int> (numSamples, static_cast<int> (count_));
-
-        for (int ch = 0; ch < channels_; ++ch)
-        {
-            auto& src = data_[static_cast<size_t> (ch)];
-            float* dst = output[static_cast<size_t> (ch)];
-
-            for (int i = 0; i < n; ++i)
-                dst[i] = src[(read_ + static_cast<size_t> (i)) % capacity_];
-        }
-
-        read_ = (read_ + static_cast<size_t> (n)) % capacity_;
-        count_ -= static_cast<size_t> (n);
-        return n;
-    }
-
-    void advance (size_t numSamples)
-    {
-        const size_t n = std::min<size_t> (numSamples, count_);
-        read_ = (read_ + n) % capacity_;
-        count_ -= n;
-    }
-
-private:
-    int channels_ = 2;
-    size_t capacity_ = 1;
-    std::vector<std::vector<float>> data_;
-    size_t read_ = 0;
-    size_t write_ = 0;
-    size_t count_ = 0;
-};
-
-class PitchEngine
-{
-public:
-    virtual ~PitchEngine() = default;
-
-    virtual bool prepare (const juce::dsp::ProcessSpec& spec,
-                          PitchShifter::QualityMode quality) = 0;
-    virtual void reset() = 0;
-    virtual void setTransposeSemitones (float) = 0;
-    virtual void setTone (float tone) = 0;
-    virtual void process (const float* const*, float* const*, int) = 0;
-
-    virtual int getLatencySamples() const noexcept = 0;
-    virtual bool isReady() const noexcept = 0;
-    virtual const char* getName() const noexcept = 0;
-};
-
-class StretchEngine final : public PitchEngine
-{
-public:
-    bool prepare (const juce::dsp::ProcessSpec& spec,
-                  PitchShifter::QualityMode quality) override
-    {
-        numChannels_ = std::min (8, std::max (1, static_cast<int> (spec.numChannels)));
-        maxBlockSize_ = std::max (1, static_cast<int> (spec.maximumBlockSize));
-        sampleRate_ = spec.sampleRate;
-
-        const auto sr = static_cast<float> (sampleRate_);
-
-        // The analysis block sets the reported latency (the engine's latency
-        // equals the block size), so it stays as configured. The hop is the
-        // frame advance of the phase vocoder: it decides how far the phase of
-        // a partial advances per frame. A long hop makes the measured advance
-        // coarse and the transposed partial lands sharp - up to ~20-40 cents
-        // at guitar low E with a 5 ms hop. Shortening the hop keeps the
-        // transposition accurate for a modest CPU cost; the latency is
-        // unaffected because the block size does not change.
-        const float blockSeconds = quality == PitchShifter::QualityMode::quality
-            ? 0.100f
-            : 0.050f;
-        const float hopSeconds = quality == PitchShifter::QualityMode::quality
-            ? 0.004f
-            : 0.003f;
-
-        const int blockSamples = std::max (256, static_cast<int> (sr * blockSeconds));
-        const int intervalSamples = std::max (64, static_cast<int> (sr * hopSeconds));
-
-        stretch_.configure (numChannels_, blockSamples, intervalSamples, false);
-        latencySamples_ = stretch_.inputLatency() + stretch_.outputLatency();
-
-        inputPointers_.fill (nullptr);
-        outputPointers_.fill (nullptr);
-
-        reset();
-        return true;
-    }
-
-    void reset() override { stretch_.reset(); }
-
-    void setTransposeSemitones (float semitones) override
-    {
-        transposeSemitones_ = semitones;
-        stretch_.setTransposeSemitones (semitones);
-        applyFormant();
-    }
-
-    void setTone (float tone) override
-    {
-        tone_ = juce::jlimit (0.0f, 1.0f, tone);
-        applyFormant();
-    }
-
-    void process (const float* const* input, float* const* output, int numSamples) override
-    {
-        if (numSamples <= 0)
-            return;
-
-        for (int offset = 0; offset < numSamples; offset += maxBlockSize_)
-        {
-            const int chunk = std::min (maxBlockSize_, numSamples - offset);
-
-            for (int ch = 0; ch < numChannels_; ++ch)
-            {
-                inputPointers_[static_cast<size_t> (ch)] =
-                    const_cast<float*> (input[static_cast<size_t> (ch)]) + offset;
-                outputPointers_[static_cast<size_t> (ch)] =
-                    output[static_cast<size_t> (ch)] + offset;
-            }
-
-            stretch_.process (inputPointers_.data(), chunk,
-                              outputPointers_.data(), chunk);
-        }
-    }
-
-    int getLatencySamples() const noexcept override { return latencySamples_; }
-    bool isReady() const noexcept override { return true; }
-    const char* getName() const noexcept override { return "Stretch"; }
-
-private:
-    // Tone controls how strongly the original formant envelope is preserved.
-    // tone=1 matches the source formants (retains brightness on down-tuning);
-    // tone=0 lets the formants shift naturally with the transposition.
-    void applyFormant()
-    {
-        const float formantScale = std::pow (2.0f, transposeSemitones_ * (1.0f - tone_) / 12.0f);
-        stretch_.setFormantFactor (formantScale, false);
-    }
-
-    signalsmith::stretch::SignalsmithStretch<float> stretch_;
-    double sampleRate_ = 48000.0;
-    int numChannels_ = 2;
-    int maxBlockSize_ = 512;
-    int latencySamples_ = 0;
-    float transposeSemitones_ = 0.0f;
-    float tone_ = 1.0f;
-    std::array<float*, 8> inputPointers_ {};
-    std::array<float*, 8> outputPointers_ {};
-};
-
 //==============================================================================
-// Time-domain splice shifter used by the Low Latency mode.
+// Time-domain splice shifter used by the pitch stage and the shimmer voice.
 //
 // A phase vocoder needs an analysis window spanning many periods, so it cannot
 // work at a few milliseconds. This engine instead plays the input back at the
@@ -388,19 +34,27 @@ private:
 // The whole wet signal stays inside [minDelay, maxDelay] behind the write head,
 // so the reported latency is the maximum delay and the dry path can be aligned
 // with a plain fixed delay.
+//
+// Input channels are summed to mono before the delay line and the shifted result
+// is copied to every output channel. One stateful engine serves the whole signal,
+// so the shifted output stays dead centre like the dry path.
 //==============================================================================
 // Lowest input fundamental the splice window can cover with a whole-period
 // jump, plus the guard band the crossfade needs for drift and search margin.
-// This sets a fixed ~29 ms Low Latency budget at every sample rate.
+// This sets a fixed ~29 ms latency budget at every sample rate.
 constexpr double kLowestSpliceHz = 41.0;        // 8-string low E
 constexpr double kSpliceGuardSeconds = 0.0045;  // crossfade drift + margin
 constexpr int kCorrelationPoints = 32;
+constexpr int kMaxCorrelationPoints = 96;
+constexpr int kShortlist = 4;
+// Swept across 0.10..0.50 on the guitar-like fixtures: 0.10 gave the best
+// aggregate and the widest margin on the steady chord gate.
+constexpr double kLongRerankWeight = 0.10;
 
-class SpliceEngine final : public PitchEngine
+class SpliceEngine
 {
 public:
-    bool prepare (const juce::dsp::ProcessSpec& spec,
-                  PitchShifter::QualityMode /*quality*/) override
+    void prepare (const juce::dsp::ProcessSpec& spec)
     {
         numChannels_ = std::min (8, std::max (1, static_cast<int> (spec.numChannels)));
         maxBlockSize_ = std::max (1, static_cast<int> (spec.maximumBlockSize));
@@ -468,15 +122,13 @@ public:
 
         mask_ = capacity_ - 1;
 
-        ring_.assign (static_cast<size_t> (numChannels_),
-                      std::vector<float> (static_cast<size_t> (capacity_), 0.0f));
         monoRing_.assign (static_cast<size_t> (capacity_), 0.0f);
         transientMask_.assign (static_cast<size_t> (capacity_), 0.0f);
 
         analysis_.assign (static_cast<size_t> (pitchAnalysisSize_), 0.0f);
         pitchScratch_.assign (
             static_cast<size_t> (pitchAnalysisSize_ / pitchDecimation_ + 1), 0.0f);
-        pitchCorrelation_.assign (static_cast<size_t> (pitchMaxLag_ + 2), 0.0f);
+        pitchDifference_.assign (static_cast<size_t> (pitchMaxLag_ + 2), 1.0f);
 
         fadeGains_.assign (static_cast<size_t> (desiredFadeLength_ + 1), 0.0f);
 
@@ -487,15 +139,19 @@ public:
                 std::sin (t * juce::MathConstants<float>::halfPi);
         }
 
+        for (auto* window : { &shortWindow_, &longWindow_ })
+        {
+            window->grain.assign (static_cast<size_t> (kMaxCorrelationPoints), 0.0f);
+            window->weight.assign (static_cast<size_t> (kMaxCorrelationPoints), 0.0f);
+            window->length = desiredFadeLength_;
+            window->points = kCorrelationPoints;
+        }
+
         reset();
-        return true;
     }
 
-    void reset() override
+    void reset()
     {
-        for (auto& channel : ring_)
-            std::fill (channel.begin(), channel.end(), 0.0f);
-
         std::fill (monoRing_.begin(), monoRing_.end(), 0.0f);
         std::fill (transientMask_.begin(), transientMask_.end(), 0.0f);
         writePos_ = 0;
@@ -512,6 +168,8 @@ public:
         periodHistoryCount_ = 0;
         periodHistoryIndex_ = 0;
         periodSamples_ = 0.0;
+        trackerConfidence_ = 0.5;
+        phaseWeight_ = 0.28;
         periodCount_ = 0;
         fundamentalCount_ = 0;
         periods_.fill (0.0);
@@ -527,17 +185,13 @@ public:
         fadeInvert_ = false;
     }
 
-    void setTransposeSemitones (float semitones) override
+    void setTransposeSemitones (float semitones)
     {
         semitones_ = juce::jlimit (-12.0f, 12.0f, semitones);
         ratio_ = std::pow (2.0, static_cast<double> (semitones_) / 12.0);
     }
 
-    // The splice engine is a time-domain resampler; Tone Match (formant
-    // correction) is meaningful only for the phase-vocoder engines.
-    void setTone (float) override {}
-
-    void process (const float* const* input, float* const* output, int numSamples) override
+    void process (const float* const* input, float* const* output, int numSamples)
     {
         if (numSamples <= 0)
             return;
@@ -546,20 +200,39 @@ public:
         const bool moving = std::abs (drift) > 1.0e-12;
         const double absDrift = std::abs (drift);
 
-        // Choose a crossfade that still leaves room for a meaningful splice
-        // jump: the incoming grain must be able to drift through the fade.
-        // Chords have several unrelated periods, so a longer fade smooths the
-        // mismatch that a single splice cannot resolve.
-        const int wantedFade = fundamentalCount_ >= 2
+        // The delay window is fixed, so the crossfade and the splice jump share
+        // one budget: the fade consumes drift room, and whatever is left is the
+        // jump room. Spend it deliberately. A low note hides mismatch better
+        // behind a longer fade, but a whole-period jump matters more, so the
+        // fade only grows while a jump of one full period still fits.
+        // The delay window is fixed, so the crossfade and the splice jump share
+        // one budget: the fade consumes drift room and whatever is left is jump
+        // room. A whole-period jump matters more than a longer fade, so the fade
+        // shrinks when the longest tracked period would not otherwise fit.
+        // Extending the fade for low notes was measured and rejected: every
+        // setting traded one fixture for another and broke the steady A5 chord.
+        const double longestPeriod = longestTrackedPeriod();
+        const int baseFade = fundamentalCount_ >= 2
             ? desiredFadeLength_ * 2
             : desiredFadeLength_;
 
-        fadeLength_ = moving
-            ? std::min (wantedFade, std::max (8, static_cast<int> (
-                  static_cast<double> (span_) / (2.0 * absDrift))))
-            : wantedFade;
+        fadeLength_ = baseFade;
 
-        fadeLength_ = juce::jmin (fadeLength_, span_ - 4);
+        if (moving)
+        {
+            fadeLength_ = std::min (fadeLength_, std::max (8, static_cast<int> (
+                static_cast<double> (span_) / (2.0 * absDrift))));
+
+            if (longestPeriod > 0.0)
+            {
+                const double fadeForWholePeriod =
+                    (static_cast<double> (span_) - 2.0 - longestPeriod) / absDrift;
+                fadeLength_ = std::min (fadeLength_,
+                                        std::max (baseFade / 2, static_cast<int> (fadeForWholePeriod)));
+            }
+        }
+
+        fadeLength_ = juce::jmax (8, juce::jmin (fadeLength_, span_ - 4));
 
         const int driftRoom = moving
             ? static_cast<int> (std::ceil (absDrift * static_cast<double> (fadeLength_)))
@@ -579,10 +252,6 @@ public:
             mono /= static_cast<float> (numChannels_);
             const bool transient = detectTransient (mono);
             transientWeight_ = transient ? 1.0f : transientWeight_ * transientDecay_;
-
-            for (int ch = 0; ch < numChannels_; ++ch)
-                ring_[static_cast<size_t> (ch)][static_cast<size_t> (writePos_)] =
-                    input[static_cast<size_t> (ch)][i];
 
             monoRing_[static_cast<size_t> (writePos_)] = mono;
             transientMask_[static_cast<size_t> (writePos_)] = transientWeight_;
@@ -643,16 +312,16 @@ public:
                 gainFrom = std::sqrt (juce::jmax (0.0f, 1.0f - fade * fade));
             }
 
+            const float a = readMono (headDelay_[from]);
+            float b = fading_ ? readMono (headDelay_[to]) : 0.0f;
+
+            if (fading_ && fadeInvert_)
+                b = -b;
+
+            const float shifted = gainFrom * a + gainTo * b;
+
             for (int ch = 0; ch < numChannels_; ++ch)
-            {
-                const float a = readHermite (ch, headDelay_[from]);
-                float b = fading_ ? readHermite (ch, headDelay_[to]) : 0.0f;
-
-                if (fading_ && fadeInvert_)
-                    b = -b;
-
-                output[static_cast<size_t> (ch)][i] = gainFrom * a + gainTo * b;
-            }
+                output[static_cast<size_t> (ch)][i] = shifted;
 
             if (fading_ && ++fadePos_ >= fadeLength_)
             {
@@ -663,9 +332,7 @@ public:
         }
     }
 
-    int getLatencySamples() const noexcept override { return latencySamples_; }
-    bool isReady() const noexcept override { return true; }
-    const char* getName() const noexcept override { return "Splice"; }
+    int getLatencySamples() const noexcept { return latencySamples_; }
 
 private:
     bool detectTransient (float mono)
@@ -720,10 +387,9 @@ private:
         return ((c3 * fraction + c2) * fraction + c1) * fraction + c0;
     }
 
-    float readHermite (int channel, double delay) const
+    float readMono (double delay) const
     {
-        return readHermiteFrom (ring_[static_cast<size_t> (channel)],
-                                static_cast<double> (writePos_) - delay);
+        return readHermiteFrom (monoRing_, static_cast<double> (writePos_) - delay);
     }
 
     float readTransientWeight (double position) const
@@ -732,14 +398,65 @@ private:
         return transientMask_[static_cast<size_t> ((index + capacity_) & mask_)];
     }
 
+    double longestTrackedPeriod() const
+    {
+        double longest = 0.0;
+
+        for (int p = 0; p < periodCount_; ++p)
+            longest = std::max (longest, periods_[static_cast<size_t> (p)]);
+
+        return longest;
+    }
+
+    // One cached outgoing grain plus its transient weights. Caching the outgoing
+    // side halves the per-candidate work, which is what makes the longer window
+    // affordable on the audio thread.
+    struct MatchWindow
+    {
+        std::vector<float> grain;
+        std::vector<float> weight;
+        int length = 0;
+        int points = 0;
+    };
+
+    void prepareWindow (MatchWindow& window, double fromDelay, double wantedLength)
+    {
+        // Positions run backwards from the current read point at the playback
+        // ratio, so keep the whole window inside the ring.
+        const double maxBack = static_cast<double> (capacity_) - 16.0;
+        const double room = (maxBack - fromDelay) / std::max (ratio_, 1.0e-6);
+        const double length = juce::jlimit (static_cast<double> (fadeLength_),
+                                            std::max (8.0, room), wantedLength);
+
+        window.length = std::max (8, static_cast<int> (length));
+        window.points = juce::jlimit (kCorrelationPoints, kMaxCorrelationPoints,
+                                     std::max (kCorrelationPoints, window.length / 8));
+
+        for (int point = 0; point < window.points; ++point)
+        {
+            const int offset = windowOffset (window, point);
+            const double position = static_cast<double> (writePos_)
+                                  - fromDelay - ratio_ * offset;
+
+            window.grain[static_cast<size_t> (point)] = readHermiteFrom (monoRing_, position);
+            window.weight[static_cast<size_t> (point)] = readTransientWeight (position);
+        }
+    }
+
+    static int windowOffset (const MatchWindow& window, int point)
+    {
+        return window.points > 1
+            ? point * (window.length - 1) / (window.points - 1)
+            : 0;
+    }
+
     // Compares what the outgoing and incoming heads can already see: a window
     // that ends at the current read position and extends backwards at the
     // playback ratio. The later part of the fade reads audio that has not been
     // written yet, so it cannot be scored when the splice is chosen. Transient
     // weights bias the match away from windows containing a recent pick attack.
-    double waveformCorrelation (double fromDelay, double toDelay) const
+    double correlate (const MatchWindow& window, double toDelay) const
     {
-        const int points = std::min (kCorrelationPoints, std::max (4, fadeLength_));
         double sumA = 0.0;
         double sumB = 0.0;
         double sumAA = 0.0;
@@ -747,18 +464,15 @@ private:
         double sumAB = 0.0;
         double weightSum = 0.0;
 
-        for (int point = 0; point < points; ++point)
+        for (int point = 0; point < window.points; ++point)
         {
-            const int offset = points > 1
-                ? point * (fadeLength_ - 1) / (points - 1)
-                : 0;
-            const double positionA = static_cast<double> (writePos_)
-                                   - fromDelay - ratio_ * offset;
+            const int offset = windowOffset (window, point);
             const double positionB = static_cast<double> (writePos_)
                                    - toDelay - ratio_ * offset;
             const double weight = 1.0 + 3.0 * std::max (
-                readTransientWeight (positionA), readTransientWeight (positionB));
-            const double a = readHermiteFrom (monoRing_, positionA);
+                static_cast<double> (window.weight[static_cast<size_t> (point)]),
+                static_cast<double> (readTransientWeight (positionB)));
+            const double a = window.grain[static_cast<size_t> (point)];
             const double b = readHermiteFrom (monoRing_, positionB);
 
             sumA += weight * a;
@@ -778,6 +492,43 @@ private:
         const double norm = std::sqrt (varianceA * varianceB);
 
         return norm > 1.0e-12 ? juce::jlimit (-1.0, 1.0, covariance / norm) : 0.0;
+    }
+
+    // The primary score uses the crossfade window only. Blending a
+    // period-length window into it was measured and rejected: it helped some
+    // low notes but clearly hurt an 8-string low E at -12 semitones (residual at
+    // the original pitch rose from 28x to 6x better-than-original). The long
+    // window is kept for the shortlist re-rank in startFade(), where it only
+    // decides between candidates the short window already likes.
+    void prepareMatchingWindows (double fromDelay)
+    {
+        // The match window is deliberately independent of the crossfade length:
+        // tying them together made a longer fade also mean a longer correlation
+        // window, which measurably hurts low notes.
+        const double matchLength = fundamentalCount_ >= 2
+            ? static_cast<double> (desiredFadeLength_ * 2)
+            : static_cast<double> (desiredFadeLength_);
+
+        prepareWindow (shortWindow_, fromDelay, matchLength);
+
+        // The window length is in output samples, and both heads advance by
+        // ratio input samples per output sample, so covering one input period
+        // takes period / ratio output samples.
+        const double onePeriod = longestTrackedPeriod() / std::max (ratio_, 1.0e-6);
+        prepareWindow (longWindow_, fromDelay,
+                       std::max (static_cast<double> (fadeLength_), onePeriod));
+    }
+
+    double waveformError (double toDelay) const
+    {
+        return 0.5 * (1.0 - correlate (shortWindow_, toDelay));
+    }
+
+    // Error of a candidate measured over a whole period instead of the
+    // crossfade. Used only to re-rank candidates that already score well.
+    double longWindowError (double toDelay) const
+    {
+        return 0.5 * (1.0 - correlate (longWindow_, toDelay));
     }
 
     static double wrapToPi (double phase)
@@ -801,10 +552,13 @@ private:
         int bestJump = jumpRoom;
         bool bestInvert = false;
         double bestScore = 1.0e9;
-        double longestPeriod = 0.0;
+        const double longestPeriod = longestTrackedPeriod();
 
-        for (int p = 0; p < periodCount_; ++p)
-            longestPeriod = std::max (longestPeriod, periods_[static_cast<size_t> (p)]);
+        prepareMatchingWindows (oldDelay);
+        // Measured across fixtures: a wide confidence range (0.10..0.35) broke the
+        // steady A5 chord gate, while this narrow one keeps every existing gate
+        // and still lifts the 8-string low E and the decaying power chord.
+        phaseWeight_ = 0.25 + 0.10 * trackerConfidence_;
 
         // Inversion remains a last resort when the delay window cannot hold the
         // longest tracked period. It avoids inverting a waveform that can match
@@ -839,6 +593,47 @@ private:
                 : -1.0;
         };
 
+        // Best few candidates seen so far. Stage two re-ranks them with a
+        // whole-period window, so a jump the short window likes for the wrong
+        // reason can still lose to one that also repeats over a full period.
+        struct Candidate
+        {
+            int jump = 0;
+            bool invert = false;
+            double score = 1.0e9;
+        };
+
+        std::array<Candidate, kShortlist> shortlist {};
+        int shortlistCount = 0;
+
+        const auto record = [&] (int jump, bool invert, double score)
+        {
+            for (auto& entry : shortlist)
+            {
+                if (entry.jump == jump && entry.invert == invert)
+                {
+                    entry.score = std::min (entry.score, score);
+                    return;
+                }
+            }
+
+            if (shortlistCount < static_cast<int> (shortlist.size()))
+            {
+                shortlist[static_cast<size_t> (shortlistCount++)] = { jump, invert, score };
+                return;
+            }
+
+            int worst = 0;
+
+            for (int i = 1; i < shortlistCount; ++i)
+                if (shortlist[static_cast<size_t> (i)].score
+                    > shortlist[static_cast<size_t> (worst)].score)
+                    worst = i;
+
+            if (score < shortlist[static_cast<size_t> (worst)].score)
+                shortlist[static_cast<size_t> (worst)] = { jump, invert, score };
+        };
+
         const auto considerJump = [&] (int jump)
         {
             jump = juce::jlimit (lowJump, jumpRoom, jump);
@@ -846,15 +641,16 @@ private:
                 static_cast<double> (minDelay_), static_cast<double> (maxDelay_),
                 hitLow ? oldDelay + static_cast<double> (jump)
                        : oldDelay - static_cast<double> (jump));
-            const double correlation = waveformCorrelation (oldDelay, newDelay);
-            const double waveformError = 0.5 * (1.0 - correlation);
+            const double error = waveformError (newDelay);
             const double phase = phaseCost (jump, false);
-            const double phaseWeight = phase >= 0.0 ? 0.28 : 0.0;
+            const double phaseWeight = phase >= 0.0 ? phaseWeight_ : 0.0;
             const double tieBreak = 1.0e-3
                 * static_cast<double> (jumpRoom - jump)
                 / static_cast<double> (jumpRoom + 1);
-            const double direct = (1.0 - phaseWeight) * waveformError
+            const double direct = (1.0 - phaseWeight) * error
                                 + phaseWeight * phase + tieBreak;
+
+            record (jump, false, direct);
 
             if (direct < bestScore)
             {
@@ -866,10 +662,12 @@ private:
             if (allowInversion)
             {
                 const double invertedPhase = phaseCost (jump, true);
-                const double invertedError = 0.5 * (1.0 + correlation);
+                const double invertedError = 1.0 - error;
                 const double inverted = (1.0 - phaseWeight) * invertedError
                                       + phaseWeight * invertedPhase
                                       + tieBreak + 1.0e-6;
+
+                record (jump, true, inverted);
 
                 if (inverted < bestScore)
                 {
@@ -900,6 +698,35 @@ private:
             considerJump (jump);
 
         bestJump = juce::jlimit (lowJump, jumpRoom, bestJump);
+
+        // Stage two: re-rank the shortlist with the whole-period window. This is
+        // a tie-break between candidates the primary score already likes, not a
+        // replacement for it - blending the long window into the primary score
+        // was measured and made low notes worse.
+        if (kLongRerankWeight > 0.0)
+        {
+            record (bestJump, bestInvert, bestScore);
+
+            double rerankBest = 1.0e9;
+
+            for (int i = 0; i < shortlistCount; ++i)
+            {
+                const auto& candidate = shortlist[static_cast<size_t> (i)];
+                const double candidateDelay = juce::jlimit (
+                    static_cast<double> (minDelay_), static_cast<double> (maxDelay_),
+                    hitLow ? oldDelay + static_cast<double> (candidate.jump)
+                           : oldDelay - static_cast<double> (candidate.jump));
+                const double combined = candidate.score
+                                      + kLongRerankWeight * longWindowError (candidateDelay);
+
+                if (combined < rerankBest)
+                {
+                    rerankBest = combined;
+                    bestJump = candidate.jump;
+                    bestInvert = candidate.invert;
+                }
+            }
+        }
 
         if (periodCount_ > 0)
         {
@@ -939,7 +766,7 @@ private:
         const int decimation = pitchDecimation_;
         const int length = pitchAnalysisSize_ / decimation;
 
-        if (length < 64 || pitchCorrelation_.size() < 4)
+        if (length < 64 || pitchDifference_.size() < 4)
             return;
 
         int read = analysisWrite_;
@@ -967,15 +794,20 @@ private:
 
         const int minLag = std::max (2, pitchMinLag_);
         const int maxLag = std::min (std::min (length / 2, pitchMaxLag_),
-                                     static_cast<int> (pitchCorrelation_.size()) - 2);
+                                     static_cast<int> (pitchDifference_.size()) - 2);
 
         if (maxLag <= minLag + 2)
             return;
 
-        std::fill (pitchCorrelation_.begin(), pitchCorrelation_.end(), 0.0f);
-        float globalMax = -1.0f;
+        // Cumulative mean normalized difference (YIN-style) instead of a plain
+        // normalized correlation: the running mean removes the trivial dip at
+        // short lags, which is what makes plain autocorrelation jump to octave
+        // errors on chords and inharmonic low strings.
+        std::fill (pitchDifference_.begin(), pitchDifference_.end(), 1.0f);
 
-        for (int lag = minLag; lag <= maxLag; ++lag)
+        double runningSum = 0.0;
+
+        for (int lag = 1; lag <= maxLag; ++lag)
         {
             double corr = 0.0;
             double norm1 = 0.0;
@@ -991,30 +823,26 @@ private:
                 norm2 += b * b;
             }
 
-            const double norm = std::sqrt (norm1 * norm2);
-
-            if (norm > 0.0)
-            {
-                const float value = static_cast<float> (corr / norm);
-                pitchCorrelation_[static_cast<size_t> (lag)] = value;
-                globalMax = std::max (globalMax, value);
-            }
+            const double difference = norm1 + norm2 - 2.0 * corr;
+            runningSum += difference;
+            const double mean = runningSum / static_cast<double> (lag);
+            pitchDifference_[static_cast<size_t> (lag)] =
+                mean > 0.0 ? static_cast<float> (difference / mean) : 1.0f;
         }
 
-        if (globalMax <= 0.0f)
-            return;
-
-        const float threshold = std::max (0.5f, globalMax * 0.6f);
+        // Smallest lag that dips clearly below the threshold, so a periodic
+        // signal locks to its fundamental rather than a multiple of it.
+        const float threshold = 0.15f;
         int bestLag = 0;
-        float bestValue = 0.0f;
+        float bestValue = 1.0f;
 
         for (int lag = minLag + 1; lag < maxLag; ++lag)
         {
-            const float value = pitchCorrelation_[static_cast<size_t> (lag)];
+            const float value = pitchDifference_[static_cast<size_t> (lag)];
 
-            if (value >= threshold
-                && value >= pitchCorrelation_[static_cast<size_t> (lag - 1)]
-                && value >= pitchCorrelation_[static_cast<size_t> (lag + 1)])
+            if (value < threshold
+                && value <= pitchDifference_[static_cast<size_t> (lag - 1)]
+                && value <= pitchDifference_[static_cast<size_t> (lag + 1)])
             {
                 bestLag = lag;
                 bestValue = value;
@@ -1026,21 +854,22 @@ private:
         {
             for (int lag = minLag; lag <= maxLag; ++lag)
             {
-                if (pitchCorrelation_[static_cast<size_t> (lag)] > bestValue)
+                if (pitchDifference_[static_cast<size_t> (lag)] < bestValue)
                 {
-                    bestValue = pitchCorrelation_[static_cast<size_t> (lag)];
+                    bestValue = pitchDifference_[static_cast<size_t> (lag)];
                     bestLag = lag;
                 }
             }
         }
 
-        if (bestLag <= 0 || bestValue < 0.55f)
+        // A difference near 1 means no periodicity at all.
+        if (bestLag <= 0 || bestValue > 0.6f)
             return;
 
         float delta = 0.0f;
-        const float c0 = pitchCorrelation_[static_cast<size_t> (bestLag - 1)];
-        const float c1 = pitchCorrelation_[static_cast<size_t> (bestLag)];
-        const float c2 = pitchCorrelation_[static_cast<size_t> (bestLag + 1)];
+        const float c0 = pitchDifference_[static_cast<size_t> (bestLag - 1)];
+        const float c1 = pitchDifference_[static_cast<size_t> (bestLag)];
+        const float c2 = pitchDifference_[static_cast<size_t> (bestLag + 1)];
         const float denominator = c0 - 2.0f * c1 + c2;
 
         if (std::abs (denominator) > 1.0e-6f)
@@ -1069,6 +898,16 @@ private:
             return;
 
         periodSamples_ = static_cast<double> (median);
+
+        // How much the phase model can be trusted: a strong correlation peak and
+        // a period that has not been moving both raise it. A steady single note
+        // scores high; a decaying inharmonic chord scores low, and there the
+        // waveform match should carry more of the splice decision.
+        const double stability = 1.0 - std::min (1.0,
+            std::abs (static_cast<double> (median) - static_cast<double> (period))
+            / static_cast<double> (median) * 8.0);
+        const double peak = juce::jlimit (0.0, 1.0, 1.0 - static_cast<double> (bestValue));
+        trackerConfidence_ = juce::jlimit (0.0, 1.0, 0.5 * peak + 0.5 * stability);
     }
 
     void runPitchDetection()
@@ -1273,7 +1112,6 @@ private:
     int maxBlockSize_ = 512;
     int capacity_ = 2048;
     int mask_ = 2047;
-    std::vector<std::vector<float>> ring_;
     std::vector<float> monoRing_;
     std::vector<float> transientMask_;
     int writePos_ = 0;
@@ -1303,6 +1141,8 @@ private:
     int fadeTo_ = 0;
     bool fadeInvert_ = false;
     std::vector<float> fadeGains_;
+    MatchWindow shortWindow_;
+    MatchWindow longWindow_;
 
     std::vector<float> analysis_;
     int analysisWrite_ = 0;
@@ -1317,13 +1157,15 @@ private:
     int pitchHop_ = 960;
     int pitchSamplesSince_ = 0;
     std::vector<float> pitchScratch_;
-    std::vector<float> pitchCorrelation_;
+    std::vector<float> pitchDifference_;
     int pitchMinLag_ = 2;
     int pitchMaxLag_ = 100;
     std::array<float, 5> periodHistory_ {};
     int periodHistoryCount_ = 0;
     int periodHistoryIndex_ = 0;
     double periodSamples_ = 0.0;
+    double trackerConfidence_ = 0.5;
+    double phaseWeight_ = 0.28;
     static constexpr int kMaxPeriods = 4;
     std::array<double, kMaxPeriods> periods_ {};
     std::array<float, kMaxPeriods> periodWeights_ {};
@@ -1332,289 +1174,32 @@ private:
     int fundamentalCount_ = 0;
 };
 
-class RubberBandEngine final : public PitchEngine
-{
-public:
-    bool prepare (const juce::dsp::ProcessSpec& spec,
-                  PitchShifter::QualityMode quality) override
-    {
-        auto& api = rubberBandApi();
-
-        if (! api.isAvailable())
-            return false;
-
-        numChannels_ = std::min (2, std::max (1, static_cast<int> (spec.numChannels)));
-        maxBlockSize_ = std::max (1, static_cast<int> (spec.maximumBlockSize));
-        sampleRate_ = spec.sampleRate;
-
-        const unsigned options =
-            kRubberBandProcessRealTime
-            | kRubberBandPitchHighConsistency
-            | kRubberBandChannelsTogether
-            | (quality == PitchShifter::QualityMode::quality
-                   ? kRubberBandWindowMedium
-                   : 0u);
-
-        state_ = api.liveNew (static_cast<unsigned> (sampleRate_),
-                             static_cast<unsigned> (numChannels_),
-                             options);
-
-        if (state_ == nullptr)
-            return false;
-
-        blockSize_ = std::max (1, static_cast<int> (api.liveGetBlockSize (state_)));
-        startDelay_ = std::max (0, static_cast<int> (api.liveGetStartDelay (state_)));
-
-        // The fixed-block scheduler emits output one engine block at a time.
-        // Count that scheduling quantisation as part of the reported latency
-        // and pre-fill the output FIFO accordingly, so the wet/dry alignment
-        // stays fixed for any host block size.
-        latencySamples_ = startDelay_ + blockSize_;
-
-        inputChunk_.assign (static_cast<size_t> (numChannels_),
-                            std::vector<float> (static_cast<size_t> (blockSize_), 0.0f));
-        outputChunk_.assign (static_cast<size_t> (numChannels_),
-                             std::vector<float> (static_cast<size_t> (blockSize_), 0.0f));
-
-        for (int ch = 0; ch < numChannels_; ++ch)
-        {
-            inputChunkPointers_[static_cast<size_t> (ch)] =
-                inputChunk_[static_cast<size_t> (ch)].data();
-            outputChunkPointers_[static_cast<size_t> (ch)] =
-                outputChunk_[static_cast<size_t> (ch)].data();
-        }
-
-        const size_t ringCapacity = static_cast<size_t> (
-            std::max (maxBlockSize_, blockSize_) * 4
-            + std::max (0, latencySamples_) + 16);
-
-        inputRing_.prepare (numChannels_, ringCapacity);
-        outputRing_.prepare (numChannels_, ringCapacity);
-
-        reset();
-        return true;
-    }
-
-    ~RubberBandEngine() override
-    {
-        auto& api = rubberBandApi();
-
-        if (state_ != nullptr && api.liveDelete != nullptr)
-            api.liveDelete (state_);
-
-        state_ = nullptr;
-    }
-
-    void reset() override
-    {
-        auto& api = rubberBandApi();
-
-        if (state_ != nullptr && api.liveReset != nullptr)
-            api.liveReset (state_);
-
-        inputRing_.clear();
-        outputRing_.clear();
-
-        // Make the fixed-block scheduler a deterministic part of the reported
-        // latency instead of letting host block sizes decide when output is
-        // first available.
-        outputRing_.pushSilence (static_cast<size_t> (blockSize_));
-    }
-
-    void setTransposeSemitones (float semitones) override
-    {
-        transposeSemitones_ = semitones;
-
-        auto& api = rubberBandApi();
-
-        if (state_ != nullptr && api.liveSetPitch != nullptr)
-            api.liveSetPitch (state_, std::pow (2.0, semitones / 12.0));
-
-        applyFormant();
-    }
-
-    void setTone (float tone) override
-    {
-        auto& api = rubberBandApi();
-
-        if (state_ == nullptr)
-            return;
-
-        tone_ = juce::jlimit (0.0f, 1.0f, tone);
-        applyFormant();
-    }
-
-    void process (const float* const* input, float* const* output, int numSamples) override
-    {
-        if (state_ == nullptr || numSamples <= 0)
-        {
-            for (int ch = 0; ch < numChannels_; ++ch)
-                std::fill (output[ch], output[ch] + numSamples, 0.0f);
-
-            return;
-        }
-
-        auto& api = rubberBandApi();
-
-        inputRing_.push (input, numSamples);
-
-        while (inputRing_.size() >= static_cast<size_t> (blockSize_))
-        {
-            inputRing_.pop (inputChunkPointers_.data(), blockSize_);
-            api.liveShift (state_,
-                           const_cast<const float* const*> (inputChunkPointers_.data()),
-                           outputChunkPointers_.data());
-            outputRing_.push (outputChunkPointers_.data(), blockSize_);
-        }
-
-        const int written = outputRing_.pop (output, numSamples);
-
-        for (int ch = 0; ch < numChannels_; ++ch)
-            std::fill (output[ch] + written, output[ch] + numSamples, 0.0f);
-    }
-
-    int getLatencySamples() const noexcept override { return latencySamples_; }
-    bool isReady() const noexcept override { return state_ != nullptr; }
-    const char* getName() const noexcept override { return "RubberBand"; }
-
-private:
-    // tone=1 preserves the original formant envelope (retains brightness on
-    // down-tuning); tone=0 lets the formants shift naturally with the pitch.
-    // Rubber Band expresses this as a formant pitch-scale, where the "matched"
-    // scale is the reciprocal of the transposition ratio.
-    void applyFormant()
-    {
-        auto& api = rubberBandApi();
-
-        if (state_ == nullptr)
-            return;
-
-        const bool matched = tone_ > 0.001f;
-
-        if (api.liveSetFormantOption != nullptr)
-            api.liveSetFormantOption (state_, matched
-                ? kRubberBandFormantPreserved
-                : kRubberBandFormantShifted);
-
-        if (matched && api.liveSetFormantScale != nullptr)
-        {
-            // Continuous blend: tone=1 -> full reciprocal scale (formants kept
-            // in place), tone=0 -> 1.0 (formants follow the pitch).
-            const double ratio = std::pow (2.0, transposeSemitones_ / 12.0);
-            const double scale = std::pow (ratio, -static_cast<double> (tone_));
-            api.liveSetFormantScale (state_, scale);
-        }
-    }
-
-    RubberBandState state_ = nullptr;
-    double sampleRate_ = 48000.0;
-    int numChannels_ = 2;
-    int maxBlockSize_ = 512;
-    int blockSize_ = 512;
-    int startDelay_ = 0;
-    int latencySamples_ = 0;
-    float transposeSemitones_ = 0.0f;
-    float tone_ = 1.0f;
-
-    AudioRing inputRing_;
-    AudioRing outputRing_;
-    std::vector<std::vector<float>> inputChunk_;
-    std::vector<std::vector<float>> outputChunk_;
-    std::array<float*, 8> inputChunkPointers_ {};
-    std::array<float*, 8> outputChunkPointers_ {};
-};
-
-std::unique_ptr<PitchEngine> createEngine (bool preferRubberBand)
-{
-    if (preferRubberBand)
-        return std::make_unique<RubberBandEngine>();
-
-    return std::make_unique<StretchEngine>();
-}
 
 } // namespace
 
 struct PitchShifter::Impl
 {
-    std::unique_ptr<PitchEngine> engines[2];
-    int active = 0;
+    SpliceEngine engine;
     float semitones = 0.0f;
-    float tone = 1.0f;
 };
 
 PitchShifter::PitchShifter() : impl_ (std::make_unique<Impl>()) {}
 PitchShifter::~PitchShifter() = default;
 
-void PitchShifter::prepare (const juce::dsp::ProcessSpec& spec, QualityMode quality)
+void PitchShifter::prepare (const juce::dsp::ProcessSpec& spec)
 {
     numChannels_ = std::max (1, static_cast<int> (spec.numChannels));
     maxBlockSize_ = std::max (1, static_cast<int> (spec.maximumBlockSize));
-    quality_ = quality;
 
-    const auto preference = readEnginePreference();
-    const bool preferRubberBand = preference == EnginePreference::rubberBand
-                                || (preference == EnginePreference::automatic
-                                    && rubberBandApi().isAvailable());
-
-    for (int i = 0; i < 2; ++i)
-    {
-        const auto mode = i == 0 ? QualityMode::lowLatency : QualityMode::quality;
-        std::unique_ptr<PitchEngine> engine;
-
-        if (mode == QualityMode::lowLatency)
-        {
-            // Low Latency is always the deterministic splice engine. This
-            // also keeps "quality off" genuinely low-latency when Rubber Band is
-            // installed, instead of inheriting its much longer block size.
-            engine = std::make_unique<SpliceEngine>();
-            engine->prepare (spec, mode);
-        }
-        else
-        {
-            engine = createEngine (preferRubberBand);
-
-            if (! engine->prepare (spec, mode))
-            {
-                engine = std::make_unique<StretchEngine>();
-                engine->prepare (spec, mode);
-            }
-        }
-
-        impl_->engines[static_cast<size_t> (i)] = std::move (engine);
-    }
-
-    impl_->active = quality == QualityMode::quality ? 1 : 0;
-    impl_->engines[static_cast<size_t> (impl_->active)]->setTransposeSemitones (impl_->semitones);
-    impl_->engines[static_cast<size_t> (impl_->active)]->setTone (impl_->tone);
+    impl_->engine.prepare (spec);
+    impl_->engine.setTransposeSemitones (impl_->semitones);
     prepared_ = true;
 }
 
 void PitchShifter::reset()
 {
-    if (impl_ == nullptr)
-        return;
-
-    for (auto& engine : impl_->engines)
-        if (engine != nullptr)
-            engine->reset();
-}
-
-void PitchShifter::setQualityMode (QualityMode quality)
-{
-    quality_ = quality;
-
-    if (impl_ == nullptr || ! prepared_)
-        return;
-
-    const int next = quality == QualityMode::quality ? 1 : 0;
-
-    if (impl_->active != next)
-    {
-        impl_->active = next;
-        impl_->engines[static_cast<size_t> (next)]->reset();
-        impl_->engines[static_cast<size_t> (next)]->setTransposeSemitones (impl_->semitones);
-        impl_->engines[static_cast<size_t> (next)]->setTone (impl_->tone);
-    }
+    if (impl_ != nullptr)
+        impl_->engine.reset();
 }
 
 void PitchShifter::setTransposeSemitones (float semitones)
@@ -1625,55 +1210,12 @@ void PitchShifter::setTransposeSemitones (float semitones)
     impl_->semitones = semitones;
 
     if (prepared_)
-        impl_->engines[static_cast<size_t> (impl_->active)]->setTransposeSemitones (semitones);
-}
-
-void PitchShifter::setTone (float tone)
-{
-    tone_ = juce::jlimit (0.0f, 1.0f, tone);
-
-    if (impl_ == nullptr)
-        return;
-
-    impl_->tone = tone_;
-
-    if (prepared_)
-        impl_->engines[static_cast<size_t> (impl_->active)]->setTone (tone_);
+        impl_->engine.setTransposeSemitones (semitones);
 }
 
 int PitchShifter::getLatencySamples() const noexcept
 {
-    return impl_ != nullptr && prepared_
-        ? impl_->engines[static_cast<size_t> (impl_->active)]->getLatencySamples()
-        : 0;
-}
-
-int PitchShifter::getMaxLatencySamples() const noexcept
-{
-    if (impl_ == nullptr || ! prepared_)
-        return 0;
-
-    int maximum = 0;
-
-    for (const auto& engine : impl_->engines)
-        if (engine != nullptr)
-            maximum = std::max (maximum, engine->getLatencySamples());
-
-    return maximum;
-}
-
-bool PitchShifter::isRubberBandAvailable() const noexcept
-{
-    return impl_ != nullptr && prepared_
-        && std::string_view (impl_->engines[static_cast<size_t> (impl_->active)]->getName())
-               == "RubberBand";
-}
-
-const char* PitchShifter::getEngineName() const noexcept
-{
-    return impl_ != nullptr && prepared_
-        ? impl_->engines[static_cast<size_t> (impl_->active)]->getName()
-        : "None";
+    return impl_ != nullptr && prepared_ ? impl_->engine.getLatencySamples() : 0;
 }
 
 void PitchShifter::process (const juce::AudioBuffer<float>& input,
@@ -1714,9 +1256,7 @@ void PitchShifter::process (const float* const* input,
                             float* const* output,
                             int numSamples)
 {
-    if (! prepared_ || impl_ == nullptr
-        || impl_->engines[static_cast<size_t> (impl_->active)] == nullptr
-        || numSamples <= 0)
+    if (! prepared_ || impl_ == nullptr || numSamples <= 0)
         return;
 
     std::array<const float*, 8> inputChunk {};
@@ -1732,8 +1272,7 @@ void PitchShifter::process (const float* const* input,
             outputChunk[static_cast<size_t> (ch)] = output[static_cast<size_t> (ch)] + offset;
         }
 
-        impl_->engines[static_cast<size_t> (impl_->active)]->process (
-            inputChunk.data(), outputChunk.data(), chunk);
+        impl_->engine.process (inputChunk.data(), outputChunk.data(), chunk);
     }
 }
 

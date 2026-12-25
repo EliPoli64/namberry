@@ -55,15 +55,9 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     params.push_back(std::make_unique<juce::AudioParameterInt>(
         "capoFret", "Pitch Semitones", -12, 12, 0));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
-        "capoTone", "Pitch Tone Match",
-        juce::NormalisableRange<float>(0.0f, 100.0f, 1.0f), 100.0f,
-        juce::AudioParameterFloatAttributes().withLabel ("%")));
-    params.push_back(std::make_unique<juce::AudioParameterFloat>(
         "capoMix", "Pitch Mix",
         juce::NormalisableRange<float>(0.0f, 100.0f, 1.0f), 100.0f,
         juce::AudioParameterFloatAttributes().withLabel ("%")));
-    params.push_back(std::make_unique<juce::AudioParameterBool>(
-        "capoQuality", "Pitch Quality Mode", false));
     params.push_back(std::make_unique<juce::AudioParameterBool>(
         "capoBypass", "Pitch Bypass", false));
 
@@ -595,7 +589,8 @@ constexpr int kFeedbackerResponseStateVersion = 20;
 constexpr int kPostEqBandEnableStateVersion = 21;
 constexpr int kPostEqPassFilterStateVersion = 22;
 constexpr int kReverbShimmerStateVersion = 23;
-constexpr int kFxStateVersion = kReverbShimmerStateVersion;
+constexpr int kPitchEngineStateVersion = 24;
+constexpr int kFxStateVersion = kPitchEngineStateVersion;
 
 juce::ValueTree findParameterState (const juce::ValueTree& state, const juce::String& id)
 {
@@ -872,6 +867,23 @@ void migrateReverbShimmerState (juce::ValueTree& state)
     // original algorithmic reverb sound with Shimmer disabled.
     addParameterIfMissing (state, "reverbShimmer", 0.0f);
     state.setProperty ("fxVersion", kReverbShimmerStateVersion, nullptr);
+}
+
+void migratePitchEngineState (juce::ValueTree& state)
+{
+    // Version 24 removes the phase-vocoder Quality engine and its Tone Match
+    // control: the pitch stage is now the splice engine only. Neither parameter
+    // has a replacement, so drop their saved children; Semitones, Mix and
+    // Bypass carry over. Removing the children matters: a later save must not
+    // be able to resurrect two representations of a control that no longer
+    // exists.
+    for (const auto* id : { "capoQuality", "capoTone" })
+    {
+        if (auto child = findParameterState (state, id); child.isValid())
+            state.removeChild (child, nullptr);
+    }
+
+    state.setProperty ("fxVersion", kPitchEngineStateVersion, nullptr);
 }
 
 void migrateFxCamelCaseState (juce::ValueTree& state)
@@ -1260,9 +1272,6 @@ void NAMBerryProcessor::prepareToPlay (double sampleRate, int maxSamplesPerBlock
     noiseGate_->prepare(spec);
     compressor_->prepare(spec);
     acousticSim_->prepare(spec);
-    digitalCapo_->setQualityMode (apvts_.getRawParameterValue("capoQuality")->load() > 0.5f
-        ? PitchShifter::QualityMode::quality
-        : PitchShifter::QualityMode::lowLatency);
     digitalCapo_->prepare(spec);
     impersonator_->prepare(spec);
 
@@ -1348,15 +1357,10 @@ void NAMBerryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     {
         const bool pitchBypassed = apvts_.getRawParameterValue("capoBypass")->load() > 0.5f;
         const float semitones = apvts_.getRawParameterValue("capoFret")->load();
-        const float tone = apvts_.getRawParameterValue("capoTone")->load() / 100.0f;
         const float mix = apvts_.getRawParameterValue("capoMix")->load() / 100.0f;
 
-        digitalCapo_->setQualityMode (apvts_.getRawParameterValue("capoQuality")->load() > 0.5f
-            ? PitchShifter::QualityMode::quality
-            : PitchShifter::QualityMode::lowLatency);
         digitalCapo_->setBypass (preFxBypassed || pitchBypassed);
         digitalCapo_->setSemitones (semitones);
-        digitalCapo_->setTone (tone);
         digitalCapo_->setMix (mix);
         digitalCapo_->processBlock (buffer, midiMessages);
 
@@ -1895,6 +1899,9 @@ void NAMBerryProcessor::setStateInformation (const void* data, int sizeInBytes)
 
             if (version < kReverbShimmerStateVersion)
                 migrateReverbShimmerState (state);
+
+            if (version < kPitchEngineStateVersion)
+                migratePitchEngineState (state);
 
             apvts_.replaceState (state);
 

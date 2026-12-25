@@ -4981,9 +4981,7 @@ void NAMBerryEditor::buildUi()
                                       capoBody, capoAccent))
     {
         pitchPanel->addItem (makeControl ("capoFret", "Semitones"));
-        pitchPanel->addItem (makeControl ("capoTone", "Tone Match"));
         pitchPanel->addItem (makeControl ("capoMix", "Mix"));
-        pitchPanel->addItem (makeControl ("capoQuality", "Quality", ParamControl::Kind::Toggle));
         pitchPanel->setFooter (makeFootswitch ("capoBypass", capoAccent, capoBody), 92);
     }
 

@@ -49,16 +49,12 @@ remaining sections.
 | ID | Type | Range | Default |
 |---|---|---|---|
 | `capoFret` | int | −12…+12 | 0 |
-| `capoTone` | float | 0…100 % | 100 |
 | `capoMix` | float | 0…100 % | 100 |
-| `capoQuality` | bool | — | off (Low Latency) |
 | `capoBypass` | bool | — | off (active) |
 
-`capoQuality` selects the engine: off uses the ~29 ms transient-aware,
-correlation-matched splice engine; on uses the phase-vocoder Quality engine
-(Rubber Band when available, Stretch otherwise). `capoTone` is formant matching
-for the Quality engine only; the splice engine ignores it. Latency is reported
-to the host only while pitch shifting is active.
+The pitch stage is the ~29 ms transient-aware, correlation-matched splice
+engine; there is no engine switch. Latency is reported to the host only while
+pitch shifting is active.
 
 ## Noise gate
 
@@ -375,7 +371,8 @@ constexpr int kFeedbackerResponseStateVersion = 20;
 constexpr int kPostEqBandEnableStateVersion = 21;
 constexpr int kPostEqPassFilterStateVersion = 22;
 constexpr int kReverbShimmerStateVersion = 23;
-constexpr int kFxStateVersion = kReverbShimmerStateVersion;
+constexpr int kPitchEngineStateVersion = 24;
+constexpr int kFxStateVersion = kPitchEngineStateVersion;
 ```
 
 ### Migration history
@@ -403,6 +400,7 @@ constexpr int kFxStateVersion = kReverbShimmerStateVersion;
 | 21 | Added per-band Post EQ enable switches (on) |
 | 22 | Added Post EQ HPF/LPF enable switches (off) and slope controls |
 | 23 | Added `reverbShimmer` (off), preserving the existing reverb sound in older sessions |
+| 24 | Removed the pitch Quality switch and Tone Match (`capoQuality`, `capoTone`); the pitch stage is the splice engine only |
 
 Rules for a new migration:
 

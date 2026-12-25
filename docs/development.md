@@ -85,8 +85,9 @@ Known baseline warnings are acceptable; do not add new ones:
 ### Common traps
 
 - **NAMs are mono and stateful.** Sum to mono, run one model, copy out.
-- **Dry path must stay centred.** Pitch delays and mono-sums the dry path only
-  while shifting.
+- **Pitch stage must stay centred.** Sum input channels to mono for one stateful
+  shifter, copy the shifted result to all outputs, and mono-sum/delay the dry
+  path while shifting.
 - **Latency belongs on the message thread.** Store a pending value and
   `triggerAsyncUpdate()`.
 - **Bypass must be exact where tests require it.** No hidden gain or tail.

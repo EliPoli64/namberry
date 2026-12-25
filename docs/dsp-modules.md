@@ -68,44 +68,35 @@ bypass. Starts bypassed.
 
 **Engines:**
 
-- **Splice** — self-contained time-domain shifter used by **Low Latency**. It
-  reads the input back at the transposition ratio with two heads and crossfades
-  at each delay-line wrap. An ~80 ms input history tracks the primary period and
-  distinct spectral partials of chords. A bounded, normalized waveform
-  cross-correlation search chooses a matching splice window; tracked-period phase
-  error remains a stabilizing term when a chord has several plausible matches.
-  A transient detector gives recent pick-attack samples extra weight in that
-  search. The fixed delay window holds a whole input period down to 41 Hz,
-  including crossfade drift room at the worst-case ratio. A polarity-inverted
+- **Splice** — the only engine: a self-contained time-domain shifter. It sums
+  input channels to mono, reads that delay line back at the transposition ratio
+  with two heads and crossfades at each wrap, then copies the shifted mono
+  result to every output channel so the wet signal stays dead centre. An ~80 ms
+  input history feeds a cumulative mean normalized difference (YIN-style) period
+  tracker plus an FFT pass that finds
+  the distinct partials of a chord. Each splice is chosen in two stages: a
+  bounded, normalized waveform cross-correlation search over the crossfade
+  window, weighted by tracked-period phase error and by a transient detector so
+  recent pick attacks are not smeared; then the best four candidates are
+  re-ranked with a whole-period window. The phase term is scaled by tracker
+  confidence. The fixed delay window holds a whole input period down to 41 Hz,
+  including crossfade drift room at the worst-case ratio, and the crossfade
+  shrinks when a whole-period jump would otherwise not fit. A polarity-inverted
   splice is only allowed when no whole-period jump fits. This engine needs no
   external library.
-- **Rubber Band** — loaded dynamically at runtime when `librubberband` is
-  present. Used by **Quality**. Real-time, formant-aware, well under 1 cent
-  error in tests.
-- **Signalsmith Stretch** — self-contained Quality fallback. 100 ms STFT block
-  with a 4 ms hop to improve pitch accuracy across sample rates.
+The engine uses fixed-size input/output buffers and a fixed internal chunk
+size, so host block-size and sample-rate changes cannot reallocate or corrupt
+state.
 
-All engines use fixed-size input/output buffers and fixed internal chunk sizes,
-so host block-size and sample-rate changes cannot reallocate or corrupt state.
+**Controls:** Semitones (−12…+12), Mix (0–100 %, default 100 %), bypass.
 
-**Controls:** Semitones (−12…+12), Tone Match (0–100 %), Mix (0–100 %, default
-100 %), Quality toggle, bypass.
+**Latency:** the stage reports the fixed splice delay, roughly 29 ms
+(1274/1387/2773 samples at 44.1/48/96 kHz). While active, the dry path is
+delayed by the same amount and mono-summed so both paths stay centred. Bypassed,
+0 semitones or 0 % mix passes dry immediately and reports 0 samples.
 
-**Latency:** Low Latency reports the fixed splice delay, roughly 29 ms
-(1274/1387/2773 samples at 44.1/48/96 kHz). Quality reports the phase-vocoder
-block (100 ms for Stretch; the Rubber Band block for Rubber Band).
-While active, the dry path is delayed by the same amount and mono-summed so it
-stays centred. Bypassed, 0 semitones or 0 % mix passes dry immediately and
-reports 0 samples.
-
-**Tone Match:** corrects the formant envelope toward the source. 100 % holds the
-source formants; 0 % lets them shift with the pitch. It is implemented only by
-the Quality engines; the Low Latency splice engine is a time-domain resampler
-and ignores it.
-
-**Engine selection:** Low Latency always uses the splice engine.
-`NAMBERRY_PITCH_ENGINE=stretch` or `=rubberband` forces the Quality engine for
-tests; an unavailable Rubber Band falls back to Stretch.
+**Formants:** the splice engine is a time-domain resampler, so it has no formant
+control. There is no engine switch and no Tone Match parameter.
 
 **Accuracy:** the splice engine combines period/partial tracking with local
 waveform matching at each splice. The fixed delay window covers whole periods
@@ -113,15 +104,24 @@ down to 41 Hz (E1) plus the crossfade guard; the offline tests include this
 floor and measure sub-cent error on steady low tones. Chord tests check shifted
 energy per note, while transient weighting favors splice windows that preserve
 recent pick attacks. The shifter still processes the mixed waveform as a whole;
-it does not independently separate or transpose each chord note. Quality mode
-remains the reference for dense chords and material below the 41 Hz window floor.
+it does not independently separate or transpose each chord note, so dense
+chords and material below the 41 Hz window floor are its weakest cases.
+
+Three ideas were measured on guitar-like fixtures (inharmonic partials, decaying
+envelopes, repeated pick attacks, scored across eight transpositions) and
+rejected: blending a whole-period window into the primary score, extending the
+crossfade for low notes, and splitting the wet path into two independently
+spliced bands. The first hurt an 8-string low E at −12 semitones, the second
+broke the steady A5 chord gate, and the third improved chord worst cases but
+cost single-note accuracy and gate margin. The whole-period window survives
+only as the shortlist re-ranker.
 
 **Rules:**
 
 - Report latency only through the message-thread `AsyncUpdater`, never from
   `processBlock()`.
 - Do not run the pitch engine per channel or change its internal buffer sizes
-  from the audio thread.
+  from the audio thread; keep the mono-summed input and centred output.
 
 ---
 

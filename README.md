@@ -74,10 +74,6 @@ git clone --depth 1 --branch 8.0.6 \
   https://github.com/juce-framework/JUCE.git JUCE
 git clone --depth 1 --recurse-submodules \
   https://github.com/mikeoliphant/NeuralAudio.git deps/NeuralAudio
-git clone --depth 1 \
-  https://github.com/signalsmith-audio/signalsmith-stretch.git deps/signalsmith-stretch
-git clone --depth 1 \
-  https://github.com/signalsmith-audio/linear.git deps/signalsmith-linear
 
 # 3. Build both formats (Release)
 ./build.sh
@@ -90,9 +86,8 @@ Artifacts:
 | Standalone | `build-standalone/NAMBerry_artefacts/Release/Standalone/NAMberry` |
 | VST3 | `build-vst3/NAMBerry_artefacts/Release/VST3/NAMberry.vst3` |
 
-Linux package lists, macOS/Windows notes, CMake presets, troubleshooting, and
-the optional Rubber Band runtime are covered in
-[docs/installation.md](docs/installation.md).
+Linux package lists, macOS/Windows notes, CMake presets and troubleshooting are
+covered in [docs/installation.md](docs/installation.md).
 
 ---
 
@@ -106,9 +101,8 @@ the optional Rubber Band runtime are covered in
   clean boost, amp, post-EQ, IR, post FX, reverb IR, room, master.
 - **Envelope feedbacker** — hold the momentary Hold switch to freeze the current
   note into a pitch-latched, easing feedback; release it to stop.
-- **Studio-style pitch** — ~10 ms time-domain splice in Low Latency mode,
-  Rubber Band or Signalsmith Stretch in Quality mode, capo and drop tune from
-  −12 to +12 semitones.
+- **Studio-style pitch** — a ~29 ms transient-aware, correlation-matched splice
+  shifter for capo and drop tune from −12 to +12 semitones.
 - **8-band graphical post-EQ** — draggable nodes, per-band curve types, HPF/LPF
   handles, and a live spectrum.
 - **MIDI learn** — map any hardware CC to any parameter; mappings are stored per
@@ -206,6 +200,6 @@ log and artefacts, `--purge` removes the image and build cache. See
 
 ## Licence
 
-NAMBerry is released under the **MIT licence** (see [LICENSE](LICENSE)). JUCE,
-NeuralAudio, Rubber Band, and Signalsmith keep their own licensing terms. See
+NAMBerry is released under the **MIT licence** (see [LICENSE](LICENSE)). JUCE
+and NeuralAudio keep their own licensing terms. See
 [docs/licensing.md](docs/licensing.md) before distributing binaries.

@@ -44,7 +44,7 @@ records. `README.md` is the short project overview and quick start;
 6. **Run the full local CI Docker gate before accepting or reporting a change
    as complete.** Run `./scripts/ci-docker.sh` from the repository root; it uses
    `Dockerfile` to build all targets and run the complete offline suite, the
-   Stretch fallback pass, UI snapshots and packaging checks. Focused tests are
+   UI snapshots and packaging checks. Focused tests are
    useful during iteration but do not replace this gate. If Docker is unavailable,
    run the relevant tests and clearly report that the full gate was not run.
 7. **Update documentation when behavior, parameters, controls, or build steps
@@ -67,7 +67,7 @@ src/
   PluginEditor.*            JUCE editor and custom hardware UI
   nam_model_loader.cpp      NAM inference wrapper
   impersonator.cpp          pickup-shaping EQ pedal
-  pitch_shifter.cpp         time-domain splice / Rubber Band / Signalsmith engines
+  pitch_shifter.cpp         time-domain splice pitch engine
   digital_capo.cpp          shared pitch stage
   drop_tuner.cpp            detection-only tuner
   noise_gate.cpp
@@ -217,7 +217,6 @@ TEST=./build-standalone/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTes
 "$TEST" --impersonator
 "$TEST" --acoustic-sim
 "$TEST" --acoustic-auto-off
-"$TEST" --tone-match
 "$TEST" --midi
 "$TEST" --ir-level
 "$TEST" --ir-state
@@ -232,6 +231,7 @@ TEST=./build-standalone/NAMBerryOfflineTest_artefacts/Release/NAMBerryOfflineTes
 "$TEST" --pitch-robust
 "$TEST" --pitch-blocks
 "$TEST" --pitch-chords
+"$TEST" --pitch-state
 ```
 
 Fixture/diagnostic-only modes:
@@ -254,7 +254,7 @@ CI replica:
 ```
 
 This builds all targets with the repository `Dockerfile`, runs every offline DSP
-mode and the forced Stretch pass, renders the UI snapshots, and checks release
+mode list, renders the UI snapshots, and checks release
 packaging. Focused tests above are for faster iteration, not a substitute. If
 Docker cannot run, report that limitation and do not claim the full acceptance
 gate passed.
@@ -329,8 +329,10 @@ Important details:
 - **NAM models are mono and stateful.** Sum input channels to mono, run one
   model, then copy the result to every output channel. Do not run a stateful
   model independently per channel.
-- **Dry path must stay centred.** Pitch shifting delays and mono-sums the dry
-  path to match latency; bypass / 0 semitones / 0 % mix pass dry immediately.
+- **Pitch stage must stay centred.** Pitch shifting sums input channels to mono
+  for one stateful engine and copies the shifted result to every output channel;
+  the dry path is delayed and mono-summed to match latency. Bypass / 0 semitones
+  / 0 % mix pass dry immediately.
 - **Pitch latency changes belong on the message thread.** The audio thread only
   stores a pending value and calls `triggerAsyncUpdate()`. Never call
   `setLatencySamples()` from `processBlock`.
@@ -422,7 +424,8 @@ constexpr int kFeedbackerResponseStateVersion = 20;
 constexpr int kPostEqBandEnableStateVersion = 21;
 constexpr int kPostEqPassFilterStateVersion = 22;
 constexpr int kReverbShimmerStateVersion = 23;
-constexpr int kFxStateVersion = kReverbShimmerStateVersion;
+constexpr int kPitchEngineStateVersion = 24;
+constexpr int kFxStateVersion = kPitchEngineStateVersion;
 ```
 
 `getStateInformation()` writes `fxVersion`; `setStateInformation()` runs the
@@ -531,9 +534,7 @@ For a normal feature:
 ## 10. Dependency and licensing constraints
 
 - JUCE is dual-licensed (AGPLv3 or commercial).
-- Rubber Band is optional at runtime and is GPL or commercially licensed.
-- NeuralAudio, NeuralAmpModelerCore, Signalsmith Stretch/Linear have their own
-  licenses.
+- NeuralAudio and NeuralAmpModelerCore have their own licenses.
 - Do not add a new third-party dependency, model, or IR without confirming its
   license and asking the user. The project aims to remain redistributable.
 

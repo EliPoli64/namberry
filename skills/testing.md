@@ -55,7 +55,7 @@ was not run.
 |---|---|
 | Any DSP / signal chain | smoke, `--dry-center`, plus the section mode |
 | Bypass logic | `--tab-bypass`, section-specific mode, `--dry-center` |
-| Pitch | `--detector`, `--pitch`, `--pitch-low`, `--pitch-robust`, `--pitch-blocks`, `--tone-match`, `--detected-stage` |
+| Pitch | `--detector`, `--pitch`, `--pitch-low`, `--pitch-robust`, `--pitch-blocks`, `--pitch-chords`, `--pitch-state`, `--detected-stage` |
 | Delay | `--delay-feedback`, `--delay-reset`, `--delay-ping-pong`, `--delay-character` |
 | Chorus/flanger/phaser | `--chorus-ensemble`, `--modulation` |
 | Reverb | `--reverb-dry` |
@@ -79,15 +79,8 @@ Full list in [`docs/testing.md`](../docs/testing.md#offline-dsp-tests).
 
 ## Pitch engine
 
-The engine depends on whether `librubberband` is installed. Force one:
-
-```bash
-NAMBERRY_PITCH_ENGINE=stretch "$TEST" --pitch-robust
-NAMBERRY_PITCH_ENGINE=rubberband "$TEST" --pitch-robust
-```
-
-CI runs the Stretch pass explicitly. If you change pitch behavior, run both if
-Rubber Band is available.
+The pitch stage is the built-in splice engine, so there is nothing to force and
+its numbers are identical on every machine.
 
 ## Settings isolation
 
@@ -134,9 +127,10 @@ reference reverb-dry reverb-ir reverb-ir-state
 delay-feedback delay-reset delay-ping-pong delay-character
 room chorus-ensemble modulation fx-state preset compressor
 feedbacker
-impersonator acoustic-sim acoustic-auto-off tone-match
+impersonator acoustic-sim acoustic-auto-off
 ir-level ir-state post-eq post-eq-state spectrum dry-center
 detector detected-stage pitch pitch-low pitch-robust pitch-blocks
+pitch-chords pitch-state
 ```
 
 If you add a mode that should gate releases, add it there too.

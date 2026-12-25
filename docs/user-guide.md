@@ -139,47 +139,33 @@ The shared **PITCH** pedal handles both capo and drop tuning.
 | Control | Meaning |
 |---|---|
 | **Semitones** | −12…+12; 0 = no shift |
-| **Tone Match** | 0–100 % formant matching; 100 % keeps the source brightness when detuning |
 | **Mix** | 0–100 % wet (default 100 %) |
-| **Quality** | Low Latency or Quality engine mode |
 | **Footswitch** | Bypass |
 
-**Low Latency** uses a self-contained time-domain splice engine, so it works
-without Rubber Band and stays responsive for live playing. **Quality** uses a
-real-time Rubber Band engine when `librubberband` is available at runtime, with a
-self-contained Signalsmith Stretch fallback. Both accept arbitrary host block
-sizes and sample rates through a fixed-size streaming layer, so block-size
-changes cannot reallocate or corrupt the shifter state.
+The stage uses a self-contained time-domain splice engine, so it needs no
+external library and stays responsive for live playing. It accepts arbitrary
+host block sizes and sample rates through a fixed-size streaming layer, so
+block-size changes cannot reallocate or corrupt the shifter state.
 
 While pitch shifting is active, the stage reports its measured latency to the
 host and delays the dry path by the same amount. When bypassed, at 0 semitones,
-or at 0 % mix, it reports **0 ms** and passes the dry signal immediately. The
-dry path is always mono-centred.
+or at 0 % mix, it reports **0 ms** and passes the dry signal immediately. Both
+the dry and shifted paths are mono-centred.
 
-**Quality modes**
+**Engine**
 
-- **Low Latency** uses a ~29 ms transient-aware splice engine. It combines
-  tracked note periods with bounded waveform correlation when choosing each
-  splice, and weights recent pick attacks more strongly. Its fixed delay window
-  holds a complete input period down to 41 Hz (E1), including crossfade margin.
-  It measures well under 1 cent on steady low notes in the offline tests.
-- **Quality** uses a longer phase-vocoder engine for more stable dense chords,
-  at a much higher latency.
-
-**Tone Match** auto-corrects the formant envelope to match the original guitar,
-so detuning down does not turn the instrument dark. At 100 % the source formants
-are held in place; at 0 % they shift naturally with the pitch. It applies to the
-Quality engine only; the Low Latency splice engine is a time-domain resampler.
+The pitch stage is a ~29 ms transient-aware splice engine. It combines tracked
+note periods with bounded waveform correlation when choosing each splice, and
+weights recent pick attacks more strongly. Its fixed delay window holds a
+complete input period down to 41 Hz (E1), including crossfade margin.
 
 **Accuracy**
 
-Quality mode with Rubber Band is well under 1 cent in the tests. The Stretch
-fallback uses a 4 ms analysis hop and is roughly ±13 cents across the guitar
-range. Low Latency measures well under 1 cent on steady low notes down to 41 Hz
-in the offline tests. Its correlation search and transient weighting improve
-splice selection on mixed chords, but the engine still shifts the composite
-waveform rather than independently separating each note. Use Quality for dense
-chords or notes below 41 Hz.
+The engine measures well under 1 cent on steady low notes down to 41 Hz in the
+offline tests. Its correlation search and transient weighting improve splice
+selection on mixed chords, but it still shifts the composite waveform rather
+than independently separating each note, so dense chords and notes below 41 Hz
+are its weakest cases. As a time-domain resampler it has no formant control.
 
 ---
 
@@ -609,14 +595,12 @@ the path remains in the settings for when it returns.
 
 - **Pitch latency is reported only while pitch shifting is active.** Bypassed,
   0-semitone or 0 % mix states report 0 ms and pass the dry signal immediately;
-  the host latency changes when the pitch stage is toggled. Low Latency reports
-  about 29 ms; Quality reports a longer measured latency.
-- **Tone Match applies to Quality mode only.** The Low Latency splice engine is
-  a time-domain resampler and has no formant control.
+  the host latency changes when the pitch stage is toggled. Active pitch
+  shifting reports about 29 ms.
+- **The pitch stage has no formant control.** It is a time-domain resampler, so
+  there is no Tone Match setting.
 - The **Standalone app** does not apply host-style plugin delay compensation;
   active pitch latency is audible there. DAWs compensate it.
-- The optional Rubber Band engine affects Quality mode, not correctness. The
-  Stretch fallback is less accurate on low notes and at 96 kHz.
 - The **Impersonator** is an EQ approximation, not a pickup/phase model.
 - The **Acoustic Sim** is a filter bank plus envelope, not a body model.
 - NAM model latency is not separately reported; only pitch-stage latency is.
@@ -626,5 +610,5 @@ the path remains in the settings for when it returns.
   Moving a project to another machine may require reloading them.
 - The repository contains no NAM models or IR files. Use your own `.nam`
   captures and WAV/AIFF IRs.
-- NAMBerry is **MIT licensed**. JUCE and Rubber Band keep their own terms — see
+- NAMBerry is **MIT licensed**. JUCE and NeuralAudio keep their own terms — see
   [Licensing](licensing.md).

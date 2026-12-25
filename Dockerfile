@@ -45,13 +45,7 @@ RUN set -eux; \
     git clone --depth 1 --branch "${JUCE_VERSION}" \
         https://github.com/juce-framework/JUCE.git "${NAMBERRY_DEPS}/JUCE"; \
     git clone --depth 1 --recurse-submodules --shallow-submodules \
-        https://github.com/mikeoliphant/NeuralAudio.git "${NAMBERRY_DEPS}/deps/NeuralAudio"; \
-    git clone --depth 1 \
-        https://github.com/signalsmith-audio/signalsmith-stretch.git \
-        "${NAMBERRY_DEPS}/deps/signalsmith-stretch"; \
-    git clone --depth 1 \
-        https://github.com/signalsmith-audio/linear.git \
-        "${NAMBERRY_DEPS}/deps/signalsmith-linear"
+        https://github.com/mikeoliphant/NeuralAudio.git "${NAMBERRY_DEPS}/deps/NeuralAudio"
 
 # The repository is bind-mounted read-only and may be owned by a different uid,
 # so let git inspect it to report the commit under test.
