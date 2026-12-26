@@ -804,7 +804,7 @@ public:
 
 
         g.setColour (tuning);
-        g.setFont (baumansFont (20.0f));
+        g.setFont (baumansFont (26.0f));
         g.drawFittedText (hasNote_ ? note_ : "---",
                           noteArea.removeFromTop (23),
                           juce::Justification::centredLeft, 1);
@@ -817,9 +817,9 @@ public:
                 : juce::String (targetCents_, 1) + " c";
 
         g.setColour (juce::Colour (kScreenDim));
-        g.setFont (baumansFont (9.5f));
+        g.setFont (baumansFont (20.5f));
         g.drawFittedText (centsText, noteArea.removeFromTop (14),
-                          juce::Justification::centredLeft, 1);
+                          juce::Justification::centredLeft, 2);
 
         g.setColour (juce::Colour (kScreen));
         g.fillRoundedRectangle (guide.toFloat(), 5.0f);
@@ -1186,8 +1186,8 @@ public:
         };
 
         auto top = body.removeFromTop (body.getHeight() / 2);
-        drawOption (top, "B > N", toggle_.getToggleState());
-        drawOption (body, "N > B", ! toggle_.getToggleState());
+        drawOption (top, "NECK", toggle_.getToggleState());
+        drawOption (body, "BRIDGE", ! toggle_.getToggleState());
     }
 
 private:
@@ -4369,12 +4369,14 @@ public:
                const juce::File& directory,
                juce::StringArray extensions,
                std::function<void (const juce::File&)> onFileChosen,
-               std::function<void (const juce::File&)> onDirectoryChanged)
+               std::function<void (const juce::File&)> onDirectoryChanged,
+               const juce::File& currentFile = {})
     {
         anchor_ = anchor;
         extensions_ = std::move (extensions);
         onFileChosen_ = std::move (onFileChosen);
         onDirectoryChanged_ = std::move (onDirectoryChanged);
+        selectedFile_ = currentFile;
 
         current_ = directory.isDirectory()
             ? directory
@@ -4506,10 +4508,23 @@ private:
         const auto& entry = entries_[static_cast<size_t> (row)];
         auto bounds = juce::Rectangle<int> (0, 0, width, height);
 
+        const bool isCurrentFile = ! entry.isDirectory
+            && selectedFile_.existsAsFile()
+            && entry.file.getFullPathName() == selectedFile_.getFullPathName();
+
         if (selected)
             g.fillAll (juce::Colour (0xffcfd4ee));
+        else if (isCurrentFile)
+            g.fillAll (juce::Colour (kAccent).withAlpha (0.16f));
         else if (row % 2 == 1)
             g.fillAll (juce::Colour (0x0a000030));
+
+        if (isCurrentFile)
+        {
+            g.setColour (juce::Colour (kAccent));
+            g.fillRect (bounds.removeFromLeft (4));
+            bounds = juce::Rectangle<int> (0, 0, width, height);
+        }
 
         auto iconArea = bounds.removeFromLeft (38).reduced (9, 9);
 
@@ -4531,11 +4546,22 @@ private:
                         static_cast<float> (iconArea.getCentreY()), 1.0f);
         }
 
-        g.setColour (entry.isDirectory ? juce::Colour (kText)
-                                       : juce::Colour (kTextDim));
+        g.setColour (entry.isDirectory
+                         ? juce::Colour (kText)
+                         : (isCurrentFile ? juce::Colour (kAccent)
+                                          : juce::Colour (kTextDim)));
         g.setFont (baumansFont (16.0f));
-        g.drawFittedText (entry.name, bounds.reduced (8, 0),
+        auto textBounds = bounds.reduced (8, 0);
+        if (isCurrentFile)
+            textBounds.removeFromLeft (6);
+        g.drawFittedText (entry.name, textBounds,
                           juce::Justification::centredLeft, 1);
+
+        if (isCurrentFile)
+        {
+            g.setColour (juce::Colour (kAccent).withAlpha (0.85f));
+            g.setFont (baumansFont (11.0f));
+        }
     }
 
     void listBoxItemClicked (int row, const juce::MouseEvent&) override
@@ -4607,6 +4633,21 @@ private:
 
         list_.deselectAllRows();
         list_.updateContent();
+
+        if (selectedFile_.existsAsFile())
+        {
+            for (int i = 0; i < static_cast<int> (entries_.size()); ++i)
+            {
+                const auto& entry = entries_[static_cast<size_t> (i)];
+                if (! entry.isDirectory
+                    && entry.file.getFullPathName() == selectedFile_.getFullPathName())
+                {
+                    list_.selectRow (i);
+                    list_.scrollToEnsureRowIsOnscreen (i);
+                    break;
+                }
+            }
+        }
     }
 
     bool hasMatchingExtension (const juce::File& file) const
@@ -4622,6 +4663,7 @@ private:
     }
 
     juce::File current_;
+    juce::File selectedFile_;
     juce::Rectangle<int> anchor_;
     juce::Rectangle<int> panelBounds_;
     juce::StringArray extensions_;
@@ -4791,6 +4833,7 @@ void NAMBerryEditor::buildUi()
     auto makePicker = [this] (const juce::String& chooserTitle,
                               juce::StringArray extensions,
                               std::function<juce::File()> getFolder,
+                              std::function<juce::File()> getCurrentFile,
                               std::function<void (const juce::File&)> setFolder,
                               std::function<bool (const juce::File&)> load) -> PickerCallbacks
     {
@@ -4806,7 +4849,7 @@ void NAMBerryEditor::buildUi()
 
         PickerCallbacks callbacks;
 
-        callbacks.openPopup = [this, extensions, getFolder, setFolder, load]
+        callbacks.openPopup = [this, extensions, getFolder, getCurrentFile, setFolder, load]
                               (juce::Component& anchor)
         {
             openFilePopup (anchor, getFolder(), extensions,
@@ -4814,7 +4857,8 @@ void NAMBerryEditor::buildUi()
                            [setFolder] (const juce::File& directory)
                            {
                                setFolder (directory);
-                           });
+                           },
+                           getCurrentFile != nullptr ? getCurrentFile() : juce::File());
         };
 
         callbacks.openLoad = [this, chooserTitle, wildcard, getFolder, setFolder, load]
@@ -4867,6 +4911,12 @@ void NAMBerryEditor::buildUi()
 
                 return folderOf (current, pedal ? processor_.getPedalDirectory()
                                                 : processor_.getNamDirectory());
+            },
+            [this, pedal]
+            {
+                auto* loader = pedal ? processor_.getNamPedal()
+                                     : processor_.getNamModel();
+                return loader != nullptr ? loader->getLoadedFile() : juce::File();
             },
             [this, pedal] (const juce::File& directory)
             {
@@ -5180,6 +5230,11 @@ void NAMBerryEditor::buildUi()
                                                        : juce::File();
                 return folderOf (current, processor_.getNamDirectory());
             },
+            [this]
+            {
+                auto* loader = processor_.getNamModel();
+                return loader != nullptr ? loader->getLoadedFile() : juce::File();
+            },
             [this] (const juce::File& directory)
             {
                 processor_.setNamDirectory (directory);
@@ -5296,6 +5351,12 @@ void NAMBerryEditor::buildUi()
 
                     return folderOf (current, processor_.getIrDirectory());
                 },
+                [this, slot]
+                {
+                    auto* irLoader = processor_.getIrLoader();
+                    return irLoader != nullptr ? irLoader->getLoadedFile (slot)
+                                               : juce::File();
+                },
                 [this] (const juce::File& directory)
                 {
                     processor_.setIrDirectory (directory);
@@ -5411,6 +5472,12 @@ void NAMBerryEditor::buildUi()
 
                     return folderOf (current,
                                      processor_.getReverbIrDirectory (slot));
+                },
+                [this, slot]
+                {
+                    auto* loader = processor_.getReverbIrLoader();
+                    return loader != nullptr ? loader->getLoadedFile (slot)
+                                               : juce::File();
                 },
                 [this, slot] (const juce::File& directory)
                 {
@@ -5534,7 +5601,8 @@ void NAMBerryEditor::openFilePopup (juce::Component& anchor,
                                     const juce::File& directory,
                                     juce::StringArray extensions,
                                     std::function<void (const juce::File&)> onFileChosen,
-                                    std::function<void (const juce::File&)> onDirectoryChanged)
+                                    std::function<void (const juce::File&)> onDirectoryChanged,
+                                    const juce::File& currentFile)
 {
     if (filePopup_ == nullptr)
     {
@@ -5551,7 +5619,8 @@ void NAMBerryEditor::openFilePopup (juce::Component& anchor,
                       directory,
                       std::move (extensions),
                       std::move (onFileChosen),
-                      std::move (onDirectoryChanged));
+                      std::move (onDirectoryChanged),
+                      currentFile);
 
     filePopup_->toFront (true);
 }

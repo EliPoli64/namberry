@@ -144,6 +144,9 @@ Each loader uses the same two entry points:
   files,
 - **LOAD** → asynchronous system file chooser.
 
+The folder popup highlights the currently loaded file for that slot (accent bar,
+accent filename, and a `Loaded` marker) and scrolls it into view when opened.
+
 Stable names:
 
 | Name | Loader |

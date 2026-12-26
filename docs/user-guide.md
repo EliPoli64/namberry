@@ -119,8 +119,8 @@ The **IMPERSONATOR** pickup shaper sits between the tuner and the pitch stage.
 
 | Control | Meaning |
 |---|---|
-| **B → N** | Softens bridge-pickup bite and adds body/warmth |
-| **N → B** | Tightens neck-pickup lows and adds bridge-like attack/presence |
+| **NECK** | Softens bridge-pickup bite and adds body/warmth |
+| **BRIDGE** | Tightens neck-pickup lows and adds bridge-like attack/presence |
 | **Level** | Manual −12…+12 dB trim, default 0 dB |
 | **Footswitch** | Bypass; starts bypassed |
 
@@ -173,6 +173,8 @@ are its weakest cases. As a time-domain resampler it has no formant control.
 
 - Load the amp `.nam` from the model display on the grille: tap it to list the
   folder, use `<` / `>` to step, or **LOAD** for the file browser.
+- When the folder list is open, the currently loaded model is highlighted and
+  marked **Loaded**.
 - Controls: **Power** (bypass), **Gain**, **Bass**, **Mid**, **Treble**,
   **Presence**, **Depth**, **Output**.
 - The tone stack runs after the model.

@@ -45,7 +45,8 @@ private:
                         const juce::File& directory,
                         juce::StringArray extensions,
                         std::function<void (const juce::File&)> onFileChosen,
-                        std::function<void (const juce::File&)> onDirectoryChanged);
+                        std::function<void (const juce::File&)> onDirectoryChanged,
+                        const juce::File& currentFile = {});
     void openFileChooser (const juce::String& title,
                           const juce::File& startDirectory,
                           const juce::String& wildcard,
